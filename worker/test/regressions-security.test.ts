@@ -8,7 +8,7 @@ import { deleteLink } from "../src/core/links";
 import type { LinkRow } from "../src/core/types";
 import { readConfig, type Bindings } from "../src/env";
 import { referrerDomain } from "../src/lib/ua";
-import { addOwner, admin, ADMIN, API, AUD, body, call, claims, harness, IDP, resetDb, seed, SHORT, signJwt, T0, type Harness, type Seed } from "./helpers";
+import { addOwner, admin, ADMIN, API, AUD, body, bulkLinks, call, claims, harness, IDP, meteredD1, resetDb, seed, SHORT, signJwt, T0, type Harness, type Seed } from "./helpers";
 
 let h: Harness;
 let s: Seed;
@@ -161,5 +161,27 @@ describe("an owner who lost the email they signed in with", () => {
     const outcome = await deleteLink(h.db(), s.owner.actor, row!, T0);
     expect(outcome).toEqual({ kind: "error", code: "unauthorized" });
     expect(await env.DB.prepare("SELECT 1 AS one FROM links WHERE id = ?").bind(id).first()).not.toBeNull();
+  });
+});
+
+describe("rewrite-origin reads in proportion to what it moves", () => {
+  it("reads a few rows to move one link with a high ID in a large app", async () => {
+    await bulkLinks(1500);
+    await env.DB.prepare(
+      `INSERT INTO paths (path, kind, app_id) VALUES ('a/high', 'chosen', 'alpha');`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO links (id, path, app_id, kind, sealed, url, origin, expires_at, note, version, created_by, updated_by, created_at, updated_at)
+       VALUES ('lnk_zzzzzzzzzzzz', 'a/high', 'alpha', 'chosen', 0, 'https://x.example.org/p', 'https://x.example.org', NULL, NULL, 1, 'key:x', 'key:x', ?, ?)`,
+    ).bind(T0, T0).run();
+    const meter = { rowsRead: 0 };
+    const res = await call(h, "POST", `https://${API}/v1/links/rewrite-origin`, {
+      headers: { authorization: `Bearer ${s.keyA}` },
+      json: { from: "https://x.example.org", to: "https://y.example.org" },
+      env: { DB: meteredD1(env.DB, meter) },
+    });
+    expect(res.status).toBe(200);
+    expect(await body(res)).toEqual({ updated: 1, skipped: [], next: null });
+    expect(meter.rowsRead).toBeLessThan(200);
   });
 });

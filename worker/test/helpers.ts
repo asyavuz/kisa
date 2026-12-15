@@ -280,3 +280,55 @@ export async function seed(h: Harness): Promise<Seed> {
 export async function body<T = Record<string, unknown>>(res: Response): Promise<T> {
   return (await res.json());
 }
+
+// --- Cost ---------------------------------------------------------------------
+
+/** A D1 wrapper that adds up meta.rows_read for every statement and batch. */
+export function meteredD1(real: D1Database, meter: { rowsRead: number }): D1Database {
+  const realOf = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (stmt: D1PreparedStatement): D1PreparedStatement => {
+    const w = {
+      bind: (...args: unknown[]) => wrap(stmt.bind(...args)),
+      async all<T>() {
+        const r = await stmt.all<T>();
+        meter.rowsRead += r.meta.rows_read ?? 0;
+        return r;
+      },
+      async run<T>() {
+        const r = await stmt.run<T>();
+        meter.rowsRead += r.meta.rows_read ?? 0;
+        return r;
+      },
+      async first<T>(column?: string) {
+        const r = await stmt.all();
+        meter.rowsRead += r.meta.rows_read ?? 0;
+        const row = r.results[0] ?? null;
+        return (column !== undefined && row ? row[column] : row) as T;
+      },
+    };
+    realOf.set(w, stmt);
+    return w as unknown as D1PreparedStatement;
+  };
+  return {
+    prepare: (sql: string) => wrap(real.prepare(sql)),
+    batch: async <T>(stmts: D1PreparedStatement[]) => {
+      const rs = await real.batch<T>(stmts.map((x) => realOf.get(x) ?? x));
+      for (const r of rs) meter.rowsRead += r.meta.rows_read ?? 0;
+      return rs;
+    },
+    exec: (sql: string) => real.exec(sql),
+  } as unknown as D1Database;
+}
+
+/** Inserts `n` chosen links for app alpha on https://example.com, straight into D1. */
+export async function bulkLinks(n: number): Promise<void> {
+  const digitsToLetters = "replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(printf('%012d', i),'0','a'),'1','b'),'2','c'),'3','d'),'4','e'),'5','f'),'6','g'),'7','h'),'8','i'),'9','j')";
+  const series = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${n})`;
+  await env.DB.batch([
+    env.DB.prepare(`${series} INSERT INTO paths (path, kind, app_id) SELECT 'a/bulk' || i, 'chosen', 'alpha' FROM n`),
+    env.DB.prepare(
+      `${series} INSERT INTO links (id, path, app_id, kind, sealed, url, origin, expires_at, note, version, created_by, updated_by, created_at, updated_at)
+       SELECT 'lnk_' || ${digitsToLetters}, 'a/bulk' || i, 'alpha', 'chosen', 0, 'https://example.com/bulk/' || i, 'https://example.com', NULL, NULL, 1, 'key:x', 'key:x', ?, ? FROM n`,
+    ).bind(T0, T0),
+  ]);
+}
