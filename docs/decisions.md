@@ -889,6 +889,15 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
   - Workers: 100,000 requests;
   - D1: 5 million rows read and 100,000 written;
   - Analytics Engine: 100,000 writes and 10,000 queries.
+- **One key can spend a budget every app shares** (accepted by the owner,
+  2026-12-15). A stats call runs 6 Analytics Engine queries, so 10 calls a
+  minute spend the 10,000 daily queries in under 3 hours; stats then fail for
+  every app until 00:00 UTC. A rewrite call writes about 800 D1 rows, so
+  moving links back and forth spends the 100,000 daily writes in about
+  12 minutes (plain creates take about 5 hours); changes then fail until
+  00:00 UTC. Redirects keep working: they only read. Keys go to an
+  installation's own apps, so the limits stay as they are, and the README
+  says to revoke a key that misbehaves.
 - **WAF rule:** the deployment guide sets up a Cloudflare WAF rate-limiting
   rule, which acts before the Worker.
   - On the Free plan it can match only on path, counts per IP over 10 s, and
