@@ -1,0 +1,19 @@
+Kısa
+Copyright 2026 the Kısa authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The admin panel bundles three fonts, unmodified, each under the SIL Open Font
+License, Version 1.1 (worker/src/admin/generated/OFL-*.txt):
+
+  Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project Authors
+  (https://github.com/ateliertriay/bricolage)
+  Instrument Sans, Copyright 2022 The Instrument Sans Project Authors
+  (https://github.com/Instrument/instrument-sans)
+  JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono)
+
+Its map of visits is drawn from Natural Earth (public domain,
+https://www.naturalearthdata.com), as redistributed by world-atlas, Copyright
+2013-2019 Michael Bostock, under the ISC licence
+(worker/src/admin/generated/ISC-world-atlas.txt).

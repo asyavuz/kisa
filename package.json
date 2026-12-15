@@ -1,0 +1,69 @@
+{
+  "name": "kisa-monorepo",
+  "private": true,
+  "license": "Apache-2.0",
+  "workspaces": [
+    "worker",
+    "clients/typescript"
+  ],
+  "scripts": {
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "deploy": "npm run db:migrations:apply && wrangler deploy",
+    "db:migrations:apply": "wrangler d1 migrations apply DB --remote"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20260815.1": true,
+    "workerd@1.20261208.1": true,
+    "fsevents": false
+  },
+  "devDependencies": {
+    "@redocly/cli": "~2.87.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SHORT_HOST": {
+        "description": "The host of your short links, such as `s.example.com`. Add it as a custom domain after the deploy."
+      },
+      "API_HOST": {
+        "description": "The host of the API that apps call, such as `api.s.example.com`."
+      },
+      "ADMIN_HOST": {
+        "description": "The host of the admin panel, such as `admin.s.example.com`. Put it behind Cloudflare Access."
+      },
+      "ADMIN_EMAILS": {
+        "description": "The emails of the first owners, comma-separated. Used only at the first sign-in, while there are no administrators."
+      },
+      "SHORT_HOST_ALIASES": {
+        "description": "Optional: other hosts that serve the same short links, comma-separated."
+      },
+      "ACCESS_TEAM_DOMAIN": {
+        "description": "Your Zero Trust team domain, such as `your-team.cloudflareaccess.com`. Leave empty until Access is set up: the panel stays closed."
+      },
+      "ACCESS_AUD": {
+        "description": "The **Application Audience (AUD) tag** of the Access application for the admin host."
+      },
+      "ACCESS_IDPS": {
+        "description": "The IDs of the identity providers you trust, comma-separated (Zero Trust, **Settings → Authentication**)."
+      },
+      "HOME_URL": {
+        "description": "Optional: where the bare short host redirects. Empty: it answers as an unknown link."
+      },
+      "NOT_FOUND_URL": {
+        "description": "Optional: where unknown short links redirect. Empty: a plain 404 page."
+      },
+      "DB": {
+        "description": "The D1 database that holds apps, keys, links and the audit log."
+      },
+      "VISITS": {
+        "description": "The Analytics Engine dataset of visits, for the optional per-app stats."
+      }
+    }
+  }
+}

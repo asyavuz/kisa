@@ -1,0 +1,56 @@
+// Kısa: production configuration template.
+// Copy to wrangler.production.jsonc (ignored by git), replace every value in
+// angle brackets, then deploy with `npm run deploy` (see the README).
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "kisa",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+
+  // Workers Custom Domains. The hostnames must have no existing DNS records.
+  "routes": [
+    { "pattern": "<short.example>", "custom_domain": true },
+    { "pattern": "<api.short.example>", "custom_domain": true },
+    { "pattern": "<admin.short.example>", "custom_domain": true }
+  ],
+
+  "vars": {
+    "SHORT_HOST": "<short.example>",
+    "SHORT_HOST_ALIASES": "",
+    "API_HOST": "<api.short.example>",
+    "ADMIN_HOST": "<admin.short.example>",
+    // First owners, honoured only while there are no administrators.
+    "ADMIN_EMAILS": "<you@example.com>",
+    "ACCESS_TEAM_DOMAIN": "<your-team>.cloudflareaccess.com",
+    "ACCESS_AUD": "<Application Audience (AUD) tag of the Access application>",
+    // Comma-separated IDs of the identity providers you trust.
+    "ACCESS_IDPS": "<identity-provider-id>",
+    "HOME_URL": "",
+    "NOT_FOUND_URL": ""
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kisa",
+      "database_id": "<database id from `wrangler d1 create kisa`>",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "analytics_engine_datasets": [
+    { "binding": "VISITS", "dataset": "kisa_visits" }
+  ],
+
+  // Analytics SQL binding for stats (Wrangler 4.145 or later).
+  "analytics": { "binding": "VISITS_SQL" },
+
+  "ratelimits": [
+    { "name": "RL_KEY", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_HEAVY", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

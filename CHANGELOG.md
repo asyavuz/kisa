@@ -1,0 +1,24 @@
+# Changelog
+
+Every release of Kısa: the Worker, the TypeScript client and the Python
+client (both `kisa-client`, installed from this repository, not published to
+npm or PyPI) share one version number.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [semantic versioning](https://semver.org/) (see the
+README, "Versions").
+
+## [Unreleased]
+
+### Added
+
+- One Worker serving three hosts: short links, the app API (`/v1/`) and the
+  admin panel behind Cloudflare Access.
+- Apps with their own prefixes and API keys; keys limited to allowed hosts.
+- Generated, chosen and root slugs; sealed links whose slug and URL are never
+  shown again; expiry and notes.
+- Batch creation, origin rewriting, and visit statistics from Analytics
+  Engine.
+- Administrators with several sign-in identities, owners and an audit log
+  with restore.
+- TypeScript and Python clients.
+- `GET /v1/me` reports the version of Kısa that answered.

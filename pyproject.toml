@@ -1,0 +1,61 @@
+# The repository's own tools, apart from the Python client (clients/python has its own project):
+# the licence check, the SonarQube scanner and their tests, linted and type-checked.
+[project]
+name = "kisa-tools"
+version = "0"
+description = "Repository tools of Kısa: the licence check, the SonarQube scanner and their tests."
+requires-python = ">=3.14"
+license = "Apache-2.0"
+dependencies = []
+
+# A version must be public for seven days before uv resolves it, as for Dependabot.
+[tool.uv]
+package = false
+exclude-newer = "7 days"
+required-version = ">=0.13.13"
+
+[dependency-groups]
+dev = ["mypy", "pysonar>=1.11.0.6012", "pytest", "pytest-cov", "ruff"]
+
+[tool.coverage.run]
+# The repository's tools; their tests are not measured. Paths stay relative, so that SonarQube can
+# read the report for the staged tree as well as the working tree.
+source = ["scripts"]
+relative_files = true
+branch = true
+
+[tool.pytest.ini_options]
+addopts = ["--strict-markers", "--strict-config", "-ra", "--import-mode=importlib"]
+testpaths = ["tests"]
+pythonpath = ["."]
+xfail_strict = true
+
+# The same settings as the Python client's, for Python 3.14.
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["clients", "tools/semgrep/rules"]
+
+[tool.ruff.lint]
+# The dotless ı of Kısa.
+allowed-confusables = ["ı"]
+select = ["E", "F", "W", "I", "UP", "B", "S", "C90", "SIM", "RUF", "N", "PT", "T20", "ERA"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"scripts/**" = ["T20"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unreachable = true
+files = ["scripts", "tests"]
+explicit_package_bases = true
+
+# The scanner ships no type marker.
+[[tool.mypy.overrides]]
+module = ["pysonar_scanner.*"]
+follow_untyped_imports = true

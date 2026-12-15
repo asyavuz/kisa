@@ -1,0 +1,24 @@
+# What Semgrep leaves out (scripts/audit.sh, scripts/staged_checks.sh). A .semgrepignore replaces
+# Semgrep's defaults, so the installed and generated folders are listed too.
+# The registry rules skip test files, and docs/ is not code.
+docs/
+worker/test/
+clients/typescript/test/
+clients/python/tests/
+tests/
+*.test.ts
+# The fixtures of our own rules hold the violations they must catch.
+tools/semgrep/rules/
+# Installed, generated or local, listed too because in a linked worktree Semgrep cannot read
+# .gitignore.
+node_modules/
+.venv/
+dist/
+coverage/
+reports/
+.wrangler/
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+worker/wrangler.production.jsonc

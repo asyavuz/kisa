@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Before each push: scripts/pre_push.sh, with the refs being pushed on stdin. Turned on by
+# `make hooks`. Don't bypass it with --no-verify.
+exec "$(git rev-parse --show-toplevel)/scripts/pre_push.sh" "$@"

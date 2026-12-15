@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  # /v1/links/by-slug/{slug} and /v1/links/{id}/stats look alike, but can't
+  # collide: link IDs always match ^lnk_[a-z2-7]{12}$, and by-slug is
+  # matched first.
+  no-ambiguous-paths: off
