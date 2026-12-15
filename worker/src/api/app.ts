@@ -1,7 +1,7 @@
 // The app API on API_HOST, under /v1. See docs/decisions.md §3 and §4.
 
 import { Hono, type Context } from "hono";
-import { createMiddleware } from "hono/factory";
+import { defineMiddleware } from "hono/handler";
 import type { Bindings, Config } from "../env";
 import { readConfig } from "../env";
 import { Db, DbUnavailable } from "../core/db";
@@ -237,7 +237,7 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
   });
   api.notFound(() => problem("not_found"));
 
-  const auth = createMiddleware<ApiEnv>(async (c, next) => {
+  const auth = defineMiddleware<ApiEnv>(async (c, next) => {
     const cfg = readConfig(c.env);
     const db = new Db(c.env.DB);
     const now = deps.now();
