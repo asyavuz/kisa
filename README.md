@@ -1,9 +1,13 @@
+<img src="docs/images/banner.png" alt="Kısa: one short domain for all your apps, on your own Cloudflare account. On a line of points joined by short arcs, a vermilion arc joins the short link short.example/p/summer to the long address it stands for. Beside it, the admin panel on a computer and on a phone.">
+
 # Kısa
 
 Kısa (Turkish for "short"; `kisa` in identifiers) is a small URL shortener
 that runs entirely on Cloudflare. Several of your apps share one short domain;
 each app gets its own API keys, sees only its own links, and can link only to
 the hosts you allow it.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/asyavuz/kisa)
 
 - **Per-app keys:** each key is stored only as a SHA-256 hash and checked in
   constant time. Keys are limited to an allowlist of destination hosts.
@@ -23,6 +27,34 @@ Every installation is private to whoever deploys it: there is no shared
 service. The design and its reasons are in
 [docs/decisions.md](docs/decisions.md), and the review that shaped it is in
 [docs/review-log.md](docs/review-log.md).
+
+## The admin panel
+
+The panel is at `ADMIN_HOST`, behind Cloudflare Access. It works on a phone,
+and its dark theme follows your system's.
+
+<img src="docs/images/apps-and-administrators.png" alt="Two pages of the panel. Apps: an ink sidebar with the Kısa wordmark over a field of short arcs, and six apps as cards, each with its own emblem of arcs, its prefix, its number of links and active keys, whether visits are recorded, and whether it is suspended. Administrators: each person as a card with their role, the emails they sign in with and when they last signed in, and the apps they created.">
+
+Your apps, each with its own emblem, and the administrators, with the emails
+they sign in with.
+
+<img src="docs/images/links-and-keys.png" alt="An app's Links tab, with tabs for Links, Keys, Visits and Settings, search by slug or origin, and a table of short links with their destinations, notes, expiry and creation date. Beside it, the same app's Keys tab in the dark theme: each key as a card with its allowed hosts, last use and creator, and buttons to edit its hosts, rotate it or revoke it.">
+
+An app's links, and its keys in the dark theme.
+
+<img src="docs/images/visits.png" alt="An app's Visits tab with sample numbers: a column chart of visits by day over 30 days, then a world map shading each country by its visits in five steps, with a key, and the countries listed beside it.">
+
+An app's visits by day and on a world map, with its referrers, devices and
+browsers further down (sample numbers).
+
+<img src="docs/images/dialog-and-audit.png" alt="A link's page with the Edit link dialog open: the destination URL, whether to keep the current expiry, a new expiry and the note, with Cancel and Save changes. Beside it, the audit log as a timeline by day: each change with its time, who made it, what changed, and Restore for a deleted link.">
+
+Editing a link happens in a dialog. The audit log keeps every change, who made
+it and with which email.
+
+<img src="docs/images/phones.png" alt="The panel on three phones: the Apps page, with the band of arcs at the top and the apps as cards; an app's visits on a world map, in the dark theme; and an app's links, with search and a filter by origin.">
+
+On a phone.
 
 ## How it works
 
@@ -64,19 +96,68 @@ flowchart LR
 | `openapi/kisa-v1.yaml` | The API contract |
 | `clients/typescript/` | Typed TypeScript client (`kisa-client`) |
 | `clients/python/` | Typed Python client (`kisa-client`, import `kisa`) |
-| `docs/` | The design (`decisions.md`) and its review log |
+| `docs/` | The design (`decisions.md`), its review log, the panel's screenshots and the README's pictures |
+| `wrangler.jsonc`, `package.json` | What the Deploy to Cloudflare button deploys, and its `npm run deploy` |
 | `.github/workflows/ci.yml` | Lint, type-checking and tests, and the clients against `wrangler dev` |
 
-## Deploying your own installation
+## Install
 
 You need:
 - a Cloudflare account, with a domain on Cloudflare for the short links;
-- Node.js 22 or later;
-- for the admin panel, Cloudflare Zero Trust, whose free plan is enough.
+- for the admin panel, Cloudflare Zero Trust, whose free plan is enough;
+- to deploy by hand, Node.js 22 or later.
 
 Kısa runs on the Workers Free plan; see [Limits and plans](#limits-and-plans).
+There are two ways to install it. Both end with the same Worker.
 
-### 1. Get the code
+### With the Deploy to Cloudflare button
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/asyavuz/kisa)
+
+1. **Choose the button.** Cloudflare asks you to sign in, then:
+   - copies this repository into a new one on your GitHub or GitLab account;
+   - creates the D1 database `kisa`;
+   - deploys with `npm run deploy`, which applies the database migrations
+     and then deploys the Worker;
+   - deploys again on every push to your new repository (Workers Builds).
+
+   Kısa doesn't answer anywhere yet: it serves only on custom domains, never
+   on `workers.dev`.
+
+   Make the new repository private: its configuration names your hosts and
+   the first owners' emails. In the Worker's **Settings → Builds**, turn off
+   builds for branches other than the production branch, so a branch, such as
+   one Dependabot opens, can't run its code with your build's access.
+2. **Choose three host names** as in [step 2 below](#2-choose-three-host-names).
+3. **Write them into `wrangler.jsonc`** in your new repository, which is
+   now the source of truth for the configuration:
+   - set `SHORT_HOST`, `API_HOST` and `ADMIN_HOST` in `vars`, and
+     `ADMIN_EMAILS` to the emails of the first owners;
+   - attach the hosts as Custom Domains, next to `vars`:
+
+     ```jsonc
+     "routes": [
+       { "pattern": "s.example.com", "custom_domain": true },
+       { "pattern": "api.s.example.com", "custom_domain": true },
+       { "pattern": "admin.s.example.com", "custom_domain": true }
+     ],
+     ```
+
+   Commit and push: the push deploys Kısa on those hosts.
+4. **Set up Cloudflare Access** as in [step 4 below](#4-set-up-cloudflare-access-for-the-admin-host),
+   then set `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ACCESS_IDPS` in
+   `wrangler.jsonc` and push again. Until then the admin host answers with a
+   configuration error.
+5. Carry on from [step 7, Sign in and create an app](#7-sign-in-and-create-an-app),
+   and add the [WAF rule of step 8](#8-add-a-waf-rate-limiting-rule).
+
+Set the variables in `wrangler.jsonc`, not in the dashboard: each deploy
+writes the values in the file. The descriptions of the variables are in
+`package.json`, under `cloudflare.bindings`.
+
+### By hand
+
+#### 1. Get the code
 
 ```sh
 git clone <this repository> kisa && cd kisa
@@ -84,7 +165,7 @@ npm ci
 npx wrangler login
 ```
 
-### 2. Choose three host names
+#### 2. Choose three host names
 
 The examples use `short.example` for the short links:
 
@@ -97,7 +178,7 @@ The examples use `short.example` for the short links:
 **These host names must have no existing DNS records.** Wrangler creates the
 records and certificates for Custom Domains when it deploys.
 
-### 3. Create the database
+#### 3. Create the database
 
 ```sh
 cd worker
@@ -106,7 +187,7 @@ npx wrangler d1 create kisa
 
 Note the `database_id` it prints.
 
-### 4. Set up Cloudflare Access for the admin host
+#### 4. Set up Cloudflare Access for the admin host
 
 In Cloudflare One (Zero Trust):
 
@@ -127,7 +208,7 @@ Access decides who can reach the panel at all. Kısa then checks the token
 again and requires the email to belong to one of its own administrators. When
 you add an administrator in Kısa, also add their emails to the Access policy.
 
-### 5. Write your configuration
+#### 5. Write your configuration
 
 ```sh
 cp wrangler.production.example.jsonc wrangler.production.jsonc
@@ -147,17 +228,17 @@ Leave `workers_dev` and `preview_urls` set to `false`.
 | `SHORT_HOST` | Host of the short links |
 | `SHORT_HOST_ALIASES` | Further hosts that serve the same links, comma-separated (for example an old domain) |
 | `API_HOST`, `ADMIN_HOST` | Hosts of the API and of the panel |
-| `ADMIN_EMAILS` | Used only for the very first sign-in: each listed email becomes an owner. Remove it afterwards |
+| `ADMIN_EMAILS` | Used only for the very first sign-in: each listed email becomes an owner. Set it to `""` afterwards |
 | `ACCESS_TEAM_DOMAIN` | `<team>.cloudflareaccess.com` |
 | `ACCESS_AUD` | The Access application's AUD tag |
 | `ACCESS_IDPS` | Allowed identity provider IDs, comma-separated |
-| `HOME_URL` | Optional: where `https://SHORT_HOST/` redirects |
+| `HOME_URL` | Optional: where `https://SHORT_HOST/` redirects. Unset, `/` answers as an unknown link |
 | `NOT_FOUND_URL` | Optional: where unknown links redirect, instead of a plain `404` |
 
 If `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ACCESS_IDPS` is empty, the admin host
 answers with a configuration error instead of serving the panel.
 
-### 6. Deploy
+#### 6. Deploy
 
 ```sh
 npm run deploy
@@ -167,12 +248,13 @@ This applies the D1 migrations to the remote database, then deploys the
 Worker and attaches the Custom Domains. The Analytics Engine dataset
 `kisa_visits` is created on its first write.
 
-### 7. Sign in and create an app
+#### 7. Sign in and create an app
 
 1. Open `https://ADMIN_HOST/` and sign in through Access. The first sign-in by
    an email listed in `ADMIN_EMAILS` creates one owner for each listed email.
-2. Remove `ADMIN_EMAILS` from the configuration and deploy again. The panel
-   reminds you.
+2. Set `ADMIN_EMAILS` to `""` in the configuration and deploy again. The panel
+   reminds you. Deleting the line isn't enough: deploys keep variables that
+   the file no longer names (`keep_vars`), so the old value would stay.
 3. Create an app: its ID, name, prefix (1 to 4 characters, never reused) and
    whether to record visits.
 4. Create a key for it with the hosts it may link to. **Copy the key now: it
@@ -187,7 +269,7 @@ curl https://api.short.example/v1/links \
   -d '{"url": "https://example.com/some/long/page"}'
 ```
 
-### 8. Add a WAF rate-limiting rule
+#### 8. Add a WAF rate-limiting rule
 
 Nothing inside the Worker can stop requests from being counted against the
 daily limits (below). In the zone's **Security → WAF → Rate limiting rules**,
@@ -227,7 +309,8 @@ minute.
 
 The [TypeScript](clients/typescript/README.md) and
 [Python](clients/python/README.md) clients wrap all of this. They aren't
-published to npm or PyPI; install them from this repository.
+published to npm or PyPI; install them from this repository. A package called
+`kisa-client` on either registry is someone else's.
 
 ## Administration
 
@@ -240,18 +323,33 @@ published to npm or PyPI; install them from this repository.
   - Each person's entry lists the apps and active keys they created. When you
     disable someone, revoke any of their keys you don't trust.
 - **Keys:** shown once when created. Revoke them, edit their allowed hosts or
-  rotate them in the app's page.
+  rotate them in the app's **Keys** tab.
 - **Suspending an app** stops its keys at once. Its links keep redirecting.
 - **Links:** create, edit or delete any app's links, including root slugs.
   Find a link by its exact slug or ID. Sealed links show only their ID and
   origin.
 - **Audit log:** every change, with who made it and the email they used. A
   deleted link can be restored from its `link.delete` entry, unless it was
-  sealed.
+  sealed. Every administrator, not only owners, can read it, and so sees the
+  others' sign-in emails.
 
 ## Operations
 
 ### Upgrading
+
+A copy made by the Deploy to Cloudflare button is a repository of its own,
+not a fork. Pull the new version into it and push; Workers Builds deploys it:
+
+```sh
+git remote add upstream https://github.com/asyavuz/kisa.git   # once
+git pull upstream main                # or a release tag, such as v0.2.0
+git push
+```
+
+Your `wrangler.jsonc` keeps your values; if the new version changed that file
+too, git asks you to merge the two.
+
+An installation deployed by hand:
 
 ```sh
 git pull               # or check out a release tag, such as v0.2.0
@@ -284,7 +382,7 @@ at that tag.
 
 ### Rotating a key
 
-1. In the app's page, choose **Rotate**. You get a new key with the same label
+1. In the app's **Keys** tab, choose **Rotate**. You get a new key with the same label
    and hosts. The old key keeps working.
 2. Deploy the new key to the app.
 3. Check that the new key's **Last used** time is moving, and the old key's
@@ -362,6 +460,62 @@ If it happens, or your traffic grows towards the limits, move to Workers Paid
 (USD 5 a month). It removes the daily limits, takes minutes, and needs no
 change to Kısa.
 
+**One key can also use up a budget that every app shares.** Asking for stats
+as fast as allowed spends the day's 10,000 Analytics Engine queries in under
+3 hours, and moving links back and forth with rewrite-origin spends the
+100,000 D1 writes in about 12 minutes. Until midnight UTC, stats or link
+changes then fail for every app; redirects keep working. Give keys only to
+apps you trust, and revoke one that misbehaves.
+
+## FAQ
+
+**What does it cost?**
+Nothing, for family or personal use: Kısa fits the Workers Free plan, and
+Zero Trust's free plan covers the panel. What can happen at the free limits,
+and what Workers Paid (USD 5 a month) changes, is in
+[Limits and plans](#limits-and-plans).
+
+**Why do I need a domain of my own?**
+Kısa answers only on the three hosts you choose, attached as Custom Domains:
+`workers_dev` and `preview_urls` are off, so nothing is served on an address
+you didn't pick. Custom Domains need a zone on your Cloudflare account.
+
+**Is there a shared service I sign up to?**
+No. Every installation is its own Worker and database, on its owner's
+account. Nothing is sent anywhere else.
+
+**What does it record about visitors?**
+Nothing, unless an app turns on **Record visits**. Then each visit adds one
+data point to Workers Analytics Engine: country, referrer, device and
+browser. Never an IP address or a path. See
+[Logs and privacy](#logs-and-privacy) for what your Cloudflare account can see.
+
+**Can an app's key link anywhere?**
+No. Each key has a list of the hosts it may link to, and it sees and changes
+only its own app's links. A key is shown once, when it is made, and stored
+only as a hash: if one is lost, rotate it.
+
+**What is a sealed link?**
+A link for sharing that acts as a secret, such as a private album. Its slug
+and destination are shown only in the answer that creates it; the panel shows
+its ID and origin, nothing more.
+
+**Can I move to a new short domain later?**
+Yes, and the old links keep working: see
+[Changing the short domain](#changing-the-short-domain).
+
+**How do I back it up?**
+D1 keeps 30 days of history (7 on the Free plan), and you can restore any
+moment of it: see [Restoring the database with Time Travel](#restoring-the-database-with-time-travel).
+
+**Can I bring in links I already have?**
+Yes, with `POST /v1/links/batch`, up to 20 links a call. Creates are
+idempotent, so an import that stopped half-way can simply run again.
+
+**Do I need the admin panel?**
+Yes, to make apps and keys: the API acts only for an app, with its key. Once
+an app has a key, it never needs the panel.
+
 ## Development
 
 ```sh
@@ -392,6 +546,13 @@ KISA_BASE_URL=http://127.0.0.1:8787 KISA_API_KEY=<seeded key> npm test --workspa
 ```
 
 `--local-upstream` makes every request look as if it came to `api.localhost`.
+
+### The README's pictures
+
+`node worker/scripts/readme-images.mjs` draws the pictures in `docs/images`
+from the screenshots in `docs/screenshots`. It needs Google Chrome; set
+`CHROME` to its path if it isn't in the usual place on a Mac. After changing
+how the panel looks, take new screenshots of a local panel, then run it.
 
 ### Checks
 
@@ -429,7 +590,10 @@ vulnerability, no open issue, at most 3% duplicated lines, and at least 80%
 coverage of new code. They need a SonarQube server of your own and Docker.
 
 1. Put the server's address in `.env` (see `.env.example`), and export a scan
-   token as `SONAR_TOKEN` in your shell.
+   token as `SONAR_TOKEN` in your shell. The scan sends the token to that
+   address and downloads the scanner from it, so it must be `https`, or plain
+   `http` only to `localhost` or to a Tailscale address while Tailscale is
+   connected: a LAN address is refused, as another network can reuse it.
 2. Once, with the token of a SonarQube administrator on stdin:
    `make sonar-setup`. It creates the project `kisa`, its gate and its rule
    profiles, and stores nothing.
