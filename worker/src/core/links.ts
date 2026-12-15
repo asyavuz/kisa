@@ -385,16 +385,18 @@ export async function rewriteOrigin(db: Db, actor: Actor, appId: string, from: s
     ),
     // Straight after the UPDATE, changes() counts the links this request moved.
     db.stmt("SELECT changes() AS moved"),
+    // The moved links are on the new origin: naming it lets these statements use the
+    // (app_id, origin, id) index and read only them, not every link of the app in the range.
     db.stmt(
       `${AUDIT_INSERT}
        SELECT ?, ?, ?, 'links.rewrite', ?, json_object('from', ?, 'to', ?, 'ids',
-              (SELECT json_group_array(id) FROM links WHERE ${REWRITE_RANGE} AND updated_by = ?))
-       WHERE EXISTS (SELECT 1 FROM links WHERE ${REWRITE_RANGE} AND updated_by = ?)`,
+              (SELECT json_group_array(id) FROM links WHERE ${REWRITE_RANGE} AND origin = ? AND updated_by = ?))
+       WHERE EXISTS (SELECT 1 FROM links WHERE ${REWRITE_RANGE} AND origin = ? AND updated_by = ?)`,
       now, tag, actorIdentity(actor), appId, from, to,
-      appId, after, last, marker,
-      appId, after, last, marker,
+      appId, after, last, to, marker,
+      appId, after, last, to, marker,
     ),
-    db.stmt(`UPDATE links SET updated_by = ? WHERE ${REWRITE_RANGE} AND updated_by = ?`, tag, appId, after, last, marker),
+    db.stmt(`UPDATE links SET updated_by = ? WHERE ${REWRITE_RANGE} AND origin = ? AND updated_by = ?`, tag, appId, after, last, to, marker),
     // The links of the range this request left on the old origin, read in the same transaction:
     // a link created or moved there afterwards is no business of this call.
     db.stmt(`SELECT id, url FROM links WHERE ${REWRITE_RANGE} AND origin = ? ORDER BY id`, appId, after, last, from),
