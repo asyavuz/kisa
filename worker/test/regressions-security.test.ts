@@ -1,10 +1,11 @@
 // Regression tests from the security review and pen test of December 2026. Each one failed
 // against the code it was written for, and asserts the behaviour the fix promises.
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readConfig, type Bindings } from "../src/env";
 import { referrerDomain } from "../src/lib/ua";
-import { admin, API, call, harness, resetDb, seed, SHORT, type Harness, type Seed } from "./helpers";
+import { admin, ADMIN, API, AUD, call, claims, harness, IDP, resetDb, seed, SHORT, signJwt, type Harness, type Seed } from "./helpers";
 
 let h: Harness;
 let s: Seed;
@@ -106,5 +107,31 @@ describe("HOME_URL, NOT_FOUND_URL and the host settings", () => {
     const cfg = readConfig(base({ SHORT_HOST: "Kısa.Example." }));
     expect(cfg.shortHost).toBe(new URL("https://kısa.example").hostname);
     expect(cfg.shortHost.startsWith("xn--")).toBe(true);
+  });
+});
+
+describe("ctx.access on every request", () => {
+  it("refuses a token the isolate has seen before when ctx.access is missing", async () => {
+    const token = await signJwt(h.keys, claims("owner@example.com", h.clock.now));
+    expect((await admin(h, "owner@example.com", "GET", "/", { token })).status).toBe(200);
+    h.identity = null;
+    expect((await admin(h, "owner@example.com", "GET", "/", { token })).status).toBe(403);
+  });
+
+  it("refuses ctx.access for another Access application", async () => {
+    const token = await signJwt(h.keys, claims("owner@example.com", h.clock.now));
+    const ctx = createExecutionContext();
+    Object.assign(ctx, { access: { aud: `${AUD}-other`, getIdentity: async () => ({ idp: { id: IDP } }) } });
+    const req = new Request(`https://${ADMIN}/`, { headers: { "cf-access-jwt-assertion": token, "sec-fetch-site": "same-origin" } });
+    const res = await h.handler.fetch!(req as Request<unknown, IncomingRequestCfProperties>, h.env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(403);
+  });
+
+  it("refuses when ctx.access names another person than the token", async () => {
+    h.identity = { idp: { id: IDP }, email: "attacker@evil.example" };
+    expect((await admin(h, "owner@example.com", "GET", "/admins")).status).toBe(403);
+    h.identity = { idp: { id: IDP }, email: "Owner@Example.com" };
+    expect((await admin(h, "owner@example.com", "GET", "/admins")).status).toBe(200);
   });
 });

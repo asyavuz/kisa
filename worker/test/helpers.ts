@@ -126,7 +126,7 @@ export interface Harness {
   keys: AccessKeys;
   certFetches: number;
   /** What ctx.access returns; null removes ctx.access. */
-  identity: { idp?: { id: string } } | null;
+  identity: { idp?: { id: string }; email?: string } | null;
   handler: ExportedHandler<Bindings>;
   db(): Db;
 }
