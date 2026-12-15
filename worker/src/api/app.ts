@@ -164,6 +164,18 @@ const NOT_ATTEMPTED = { status: 503, error: problemBody("unavailable", "Not atte
  * and so does the key being revoked or its app suspended meanwhile: the rest would fail the same
  * way, and asking D1 again for each would only spend the request's queries.
  */
+/**
+ * A batch's links, created one after another from `from` on: each result decides whether the rest
+ * go ahead, and two links of one batch may ask for the same slug, so they never run at once. Once
+ * one halts the batch, every later link gets the answer that halted it.
+ */
+async function createInOrder(c: C, items: unknown[], from = 0): Promise<unknown[]> {
+  if (from === items.length) return [];
+  const one = await createOne(c, items[from]);
+  if (one.halt !== null) return [one.result, ...items.slice(from + 1).map(() => one.halt)];
+  return [one.result, ...(await createInOrder(c, items, from + 1))];
+}
+
 async function createOne(c: C, item: unknown): Promise<{ result: unknown; halt: unknown }> {
   let input: CreateInput;
   try {
@@ -295,18 +307,7 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
     onlyFields(body, ["links"]);
     if (body.links.length < 1 || body.links.length > BATCH_MAX) throw new ApiError("invalid_request", `A batch has 1 to ${BATCH_MAX} links`);
 
-    const results: unknown[] = [];
-    let halt: unknown = null;
-    for (const item of body.links) {
-      if (halt !== null) {
-        results.push(halt);
-        continue;
-      }
-      const one = await createOne(c, item);
-      results.push(one.result);
-      halt = one.halt;
-    }
-    return c.json({ results });
+    return c.json({ results: await createInOrder(c, body.links) });
   });
 
   api.get("/v1/links", async (c) => {

@@ -265,6 +265,15 @@ describe("batch", () => {
     expect(results.map((r) => r.status)).toEqual([201, 503, 503]);
   });
 
+  it("creates its links in order, so the first of two asking for one slug gets it", async () => {
+    const res = await api(h, s.keyA, "POST", "/v1/links/batch", {
+      links: [{ url: "https://example.com/first", slug: "same" }, { url: "https://example.com/second", slug: "same" }, { url: "https://example.com/third" }],
+    });
+    const { results } = await body<{ results: { status: number; link?: { url: string } }[] }>(res);
+    expect(results.map((r) => r.status)).toEqual([201, 409, 201]);
+    expect(results[0]?.link?.url).toBe("https://example.com/first");
+  });
+
   it("refuses empty and oversized batches", async () => {
     expect((await api(h, s.keyA, "POST", "/v1/links/batch", { links: [] })).status).toBe(400);
     const many = Array.from({ length: 21 }, (_, i) => ({ url: `https://example.com/${i}` }));
