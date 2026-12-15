@@ -191,6 +191,11 @@ administrator.
 - **At least one entry** per key. The README advises allowing only hosts you
   control: a host with an open redirect or user uploads lets anyone with a key
   put the short domain in front of malware.
+- **Shared platforms that aren't public suffixes.** `*.wordpress.com` is
+  accepted: `wordpress.com` is not on the public suffix list, though anyone can
+  have a site under it. No list can tell such a platform from a company's own
+  name, so the panel's hint, where hosts are entered, says to keep wildcards to
+  names you control.
 
 ### What a key can do
 
