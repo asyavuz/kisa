@@ -143,7 +143,7 @@ describe("constructor", () => {
     for (const timeoutMs of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31]) {
       expect(() => new KisaClient({ baseUrl: BASE, apiKey: KEY, timeoutMs })).toThrow(TypeError);
     }
-    for (const userAgent of ["", "  ", "a\r\nX-Evil: 1"]) {
+    for (const userAgent of ["", "  ", "a\r\nX-Evil: 1", "caf\u00e9/1.0", "tab\there", "emoji/\u{1F600}"]) {
       expect(() => new KisaClient({ baseUrl: BASE, apiKey: KEY, userAgent })).toThrow(TypeError);
     }
     expect(() => new KisaClient({ baseUrl: BASE, apiKey: KEY, fetch: "no" as unknown as typeof fetch })).toThrow(TypeError);
@@ -423,6 +423,22 @@ describe("errors", () => {
 
     const junk = await failure(client(fake(problem(503, "unavailable", {}, { "retry-after": "soon" }))).stats());
     expect(junk.retryAfter).toBeNull();
+  });
+
+  it("reads at most an hour from Retry-After, however it is written", async () => {
+    for (const value of ["3601", "9".repeat(400), "Fri, 31 Dec 9999 23:59:59 GMT"]) {
+      const err = await failure(client(fake(problem(429, "rate_limited", {}, { "retry-after": value }))).me());
+      expect(err.retryAfter).toBe(3600);
+    }
+  });
+
+  it("turns a problem nested past the stack's depth into a KisaError", async () => {
+    // Written out, as JSON.stringify would itself run out of stack; JSON.parse doesn't.
+    const deep = `${"[".repeat(200_000)}"${KEY}"${"]".repeat(200_000)}`;
+    const body = `{"type":"about:blank","status":400,"title":"Bad","code":"invalid_request","detail":"Bad ${KEY}","extra":${deep}}`;
+    const res = new Response(body, { status: 400, headers: { "content-type": "application/problem+json" } });
+    const err = await failure(client(fake(res)).me());
+    expect([err.status, err.code, err.detail]).toEqual([400, "invalid_request", "Bad kisa_abcdefghijk2_[redacted]"]);
   });
 
   it("exposes the existing link in a slug_taken problem", async () => {

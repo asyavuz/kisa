@@ -326,8 +326,8 @@ export class KisaClient {
     this.#timeoutMs = timeoutMs;
 
     const userAgent = options.userAgent ?? `kisa-client/${VERSION}`;
-    if (typeof userAgent !== "string" || userAgent.trim() === "" || /[\0\r\n]/.test(userAgent)) {
-      throw new TypeError("userAgent must be a non-empty string without line breaks");
+    if (typeof userAgent !== "string" || userAgent.trim() === "" || !/^[\x20-\x7e]+$/.test(userAgent)) {
+      throw new TypeError("userAgent must be printable ASCII, not blank and without line breaks");
     }
     this.#userAgent = userAgent;
   }
@@ -621,12 +621,19 @@ function parseJson(text: string): unknown {
 }
 
 /** Retry-After as seconds: delta-seconds, or an HTTP date. */
+/**
+ * The longest wait a `Retry-After` is read as. Kısa asks for 60 seconds; a larger value, from a
+ * proxy or a broken server, must not make a caller that waits for it wait for days (or, past
+ * setTimeout's 24.8 days, not at all).
+ */
+const MAX_RETRY_AFTER = 3600;
+
 function parseRetryAfter(value: string | null): number | null {
   if (value === null) return null;
   const v = value.trim();
-  if (/^\d+$/.test(v)) return Number(v);
+  if (/^\d+$/.test(v)) return Math.min(Number(v), MAX_RETRY_AFTER);
   const at = Date.parse(v);
-  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  return Number.isNaN(at) ? null : Math.min(MAX_RETRY_AFTER, Math.max(0, Math.ceil((at - Date.now()) / 1000)));
 }
 
 /** A short description of why fetch failed, such as `fetch failed (connect ECONNREFUSED …)`. */
@@ -636,14 +643,19 @@ function describe(err: unknown): string {
   return `${err.message || err.name}${cause}`;
 }
 
+/**
+ * How deep redact() goes into a problem document. A server can nest a body deeper than the stack
+ * allows recursion; no field the client reads is this deep, so deeper values become REDACTED.
+ */
+const REDACT_DEPTH = 32;
+
 /** Replaces `secret` in every string of a JSON-like value. */
-function redact(value: unknown, secret: string): unknown {
+function redact(value: unknown, secret: string, depth = 0): unknown {
   if (typeof value === "string") return value.replaceAll(secret, REDACTED);
-  if (Array.isArray(value)) return value.map((v) => redact(v, secret));
-  if (isObject(value)) {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replaceAll(secret, REDACTED), redact(v, secret)]));
-  }
-  return value;
+  if (!Array.isArray(value) && !isObject(value)) return value;
+  if (depth >= REDACT_DEPTH) return REDACTED;
+  if (Array.isArray(value)) return value.map((v) => redact(v, secret, depth + 1));
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replaceAll(secret, REDACTED), redact(v, secret, depth + 1)]));
 }
 
 function isLink(v: unknown): v is Link {

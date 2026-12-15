@@ -69,7 +69,7 @@ for await (const each of kisa.links({ origin: "https://example.com" })) {
 | `apiKey`    | (required)             | An app key, `kisa_` + 12 base32 + `_` + 43 base62 characters. A malformed key is a `TypeError` in the constructor. |
 | `fetch`     | the global `fetch`     | For tests, proxies or other runtimes. |
 | `timeoutMs` | `10000`                | Per request, including reading the body. |
-| `userAgent` | `kisa-client/<version>` | Replaces the `User-Agent` header. |
+| `userAgent` | `kisa-client/<version>` | Replaces the `User-Agent` header: printable ASCII, without line breaks. |
 
 ### Methods
 
@@ -147,7 +147,7 @@ Every failed call rejects with a `KisaError`. There are no automatic retries.
 | `status`     | The HTTP status, or `0` when there was no response |
 | `code`       | The API's `code`, such as `host_not_allowed` or `slug_taken`, or one of the client's own: `network`, `timeout`, `invalid_response` |
 | `title`, `detail` | From the problem document |
-| `retryAfter` | Seconds to wait, from `Retry-After` (sent with `rate_limited` 429 and `unavailable` 503), otherwise `null` |
+| `retryAfter` | Seconds to wait, from `Retry-After` (sent with `rate_limited` 429 and `unavailable` 503) and at most 3600, otherwise `null` |
 | `link`       | For `slug_taken`: the existing link, when the slug belongs to your app |
 | `problem`    | The problem document as received, or `null` |
 
