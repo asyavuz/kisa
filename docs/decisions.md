@@ -76,8 +76,8 @@ as Workers Custom Domains.
 
 ### Path grammar
 
-`/robots.txt` answers `Disallow: /`. Every other raw request path is checked
-**before any decoding**, and must match:
+`/robots.txt` answers `Disallow: /`. Every other request path is checked
+**before any percent-decoding**, and must match:
 
 ```
 ^/SEG(/SEG)?/?$        SEG = [A-Za-z0-9-]{1,64}
@@ -85,6 +85,10 @@ as Workers Custom Domains.
 
 - Anything else gets `404` without a database query: `%`, non-ASCII characters,
   dots, `//` and more than two segments.
+- The runtime hands the Worker a URL already parsed by the URL Standard, as a
+  browser would send it: dot segments (`/x/../abc`, and `%2e%2e`) are resolved
+  and a backslash reads as a slash before the check, so `/x/../abc` is looked
+  up as `/abc`. A dot that survives parsing still gets `404`.
 - The query string is ignored.
 - ASCII letters are lower-cased; nothing else is folded.
 - One segment is a root path: a generated slug or a root slug. Two segments are
@@ -129,6 +133,15 @@ as Workers Custom Domains.
 | Methods other than `GET` and `HEAD` | `405` |
 | Unknown, expired or retired | `404`, with the same body in every case. `NOT_FOUND_URL`, if set, turns this into a redirect, but it never receives the requested path |
 | `/` | Redirects to `HOME_URL` if set; otherwise answers as an unknown link: `404`, or the redirect to `NOT_FOUND_URL` |
+
+- **`HOME_URL` and `NOT_FOUND_URL`** pass the check a destination does
+  (section 3): a whole `http` or `https` URL that doesn't lead back to a short
+  host. One that fails is ignored, as if unset, and the Apps page names it to
+  owners. A host setting written in Unicode is converted to punycode, the form
+  the `Host` header carries.
+- **Every response** from the three hosts carries
+  `Strict-Transport-Security: max-age=31536000`, without `includeSubDomains`:
+  the zone's other hosts aren't Kısa's to decide for.
 
 - **Lookup:** one D1 query by path, joined with the app, returns the
   destination, the expiry and the app's analytics switch.
@@ -648,7 +661,9 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
     - the app ID;
     - the country (two letters);
     - the referrer's **registrable domain** (through `tldts`), or `none` or
-      `other`;
+      `other`. Only a name under an ICANN suffix is kept: a private name
+      (`laptop.local`, `payroll.corp`, `nas.home.arpa`, a single-label intranet
+      host) and an IP address count as `other`;
     - the device class, as a fixed enum (`mobile`, `tablet`, `desktop`, `bot`,
       `other`);
     - the browser family, as a fixed enum.
@@ -690,8 +705,10 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
   once a minute. The keys rotate every six weeks.
 - **Identity provider:** `(await ctx.access.getIdentity()).idp.id` must be one
   of `ACCESS_IDPS`.
-  - The result is cached in memory under a hash of the JWT, until the JWT
-    expires.
+  - Every request needs `ctx.access`, cached token or not, and its `aud` must
+    be `ACCESS_AUD`. When Access gives an email, it must be the token's.
+  - Only then is the provider cached in memory, under a hash of the JWT, until
+    the JWT expires.
   - If `ctx.access` or `idp` is missing, the request is refused.
   - If an identity provider is re-created in Zero Trust, its ID changes. Update
     `ACCESS_IDPS`, which is a configuration change, not a code change.
@@ -724,6 +741,10 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
     owner with at least one identity would remain.
   - Moving an identity from one administrator to another is logged with both
     names.
+  - Every guarded write by an administrator also needs them to still hold the
+    email they signed in with. Two owners removing each other's sign-in
+    emails at the same moment can't both succeed: the later request is
+    refused as `unauthorized`.
 - **Disabling an administrator** lists the keys and apps they created and offers
   to revoke the keys.
 
@@ -753,13 +774,21 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
   - `Referrer-Policy: no-referrer`;
   - `Cross-Origin-Opener-Policy: same-origin`;
   - `Cross-Origin-Resource-Policy: same-origin`;
+  - `Strict-Transport-Security: max-age=31536000`;
   - no CORS headers;
   - CSP: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`.
 - **Rendering:**
   - templates escape automatically (Hono JSX), with no `raw`, `html` or
     `dangerouslySetInnerHTML`, and there is no `innerHTML`;
-  - URLs are shown as text, never as links;
-  - hosts are shown in punycode.
+  - URLs are shown as text, never as links, broken after slashes in at most
+    16 pieces;
+  - hosts are shown in punycode;
+  - names and key labels are stored without control and direction characters
+    (bidi overrides and isolates), and confirmations drop them from older
+    rows, so a sentence that names something reads as its button acts;
+  - forms sent by the script are `method="post"`, so a submit before the script
+    runs doesn't put their fields in the URL;
+  - a new key's secret leaves the page when its dialog closes.
 
 ### Look
 
