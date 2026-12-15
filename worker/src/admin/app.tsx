@@ -1,7 +1,7 @@
 // The admin panel on ADMIN_HOST. See docs/decisions.md §8.
 
 import { Hono, type Context } from "hono";
-import { createMiddleware } from "hono/factory";
+import { defineMiddleware } from "hono/handler";
 import type { Child } from "hono/jsx";
 import type { Bindings, Config } from "../env";
 import { readConfig } from "../env";
@@ -210,7 +210,7 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
 
   admin.use(
     "*",
-    createMiddleware<AdminEnv>(async (c, next) => {
+    defineMiddleware<AdminEnv>(async (c, next) => {
       const cfg = readConfig(c.env);
       c.set("cfg", cfg);
       c.set("now", deps.now());
