@@ -441,7 +441,7 @@ function theKey(k: { id: string; label: string | null }): string {
 const EditHostsDialog: FC<{ k: KeyListRow; hosts: string[] }> = ({ k, hosts }) => (
   <Dialog id={`hosts-${k.id}`} title="Allowed hosts" lede={`Links made with ${theKey(k)} can only point to these hosts.`}>
     <DialogForm dialog={`hosts-${k.id}`} api={`/api/keys/${k.id}`} method="PATCH" done="Allowed hosts saved." submit="Save hosts">
-      <Field id={`hosts-${k.id}-list`} label="Hosts, one per line" hint="example.com, *.example.com, http://host or host:8443.">
+      <Field id={`hosts-${k.id}-list`} label="Hosts, one per line" hint="example.com, *.example.com, http://host or host:8443. A wildcard lets in every site under the name: keep it to names you control, not a platform where anyone can have a site.">
         <textarea id={`hosts-${k.id}-list`} name="allowed_hosts" data-list class="lit" spellcheck={false} autofocus aria-describedby={`hosts-${k.id}-list-hint`}>
           {hosts.join("\n")}
         </textarea>
@@ -548,7 +548,7 @@ const NewKeyDialog: FC<{ appId: string }> = ({ appId }) => (
       <Field id="new-key-label" label="Label" hint="Optional. Where the key is used, such as “Home server”.">
         <input id="new-key-label" name="label" maxlength={80} autocomplete="off" autofocus aria-describedby="new-key-label-hint" />
       </Field>
-      <Field id="new-key-hosts" label="Allowed destination hosts" hint="One per line: example.com, *.example.com, http://host or host:8443. Links made with this key can only point to these hosts.">
+      <Field id="new-key-hosts" label="Allowed destination hosts" hint="One per line: example.com, *.example.com, http://host or host:8443. Links made with this key can only point to these hosts. A wildcard lets in every site under the name: keep it to names you control, not a platform where anyone can have a site.">
         <textarea id="new-key-hosts" name="allowed_hosts" data-list required class="lit" spellcheck={false} aria-describedby="new-key-hosts-hint"></textarea>
       </Field>
     </DialogForm>
