@@ -1,0 +1,176 @@
+# Lint, type checks and tests of every part, the static analysis of make audit, and both clients
+# against a seeded wrangler dev. Every action is pinned by commit and every tool image by digest
+# (tools/<tool>/Dockerfile); Dependabot proposes the updates. The SonarQube gate runs in the
+# pre-commit and pre-push hooks, not here: the server is on the home network.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a branch cancels the run it replaces; on main every run finishes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+jobs:
+  node:
+    name: Worker and TypeScript client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+      - run: npm ci
+      - name: Lint the OpenAPI contract
+        run: npx redocly lint openapi/kisa-v1.yaml
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Build the TypeScript client
+        run: npm run build --workspace clients/typescript
+      - name: Bundle the Worker (no upload)
+        working-directory: worker
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/bundle"
+
+  client-node:
+    name: TypeScript client on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Node the client supports (clients/typescript/package.json) and the LTS after it;
+        # the node job runs the newest.
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test --workspace clients/typescript
+
+  python:
+    name: Python client (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.15"]
+    defaults:
+      run:
+        working-directory: clients/python
+    env:
+      PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      - run: uv sync --locked --python "$PYTHON"
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy src tests
+      - run: uv run --locked pytest
+
+  static:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      # The licence check reads the installed packages of both ecosystems.
+      - run: make install
+      - name: Lint, format and type checks of every part, the repository's tools included
+        run: make lint
+      - name: Planted tests of the checks, then Semgrep, Trivy, licences, ShellCheck, actionlint and zizmor
+        run: make audit
+
+  integration:
+    name: Clients against wrangler dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [node, python]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          cache: npm
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      - run: npm ci
+      - name: Seed a local D1 database with two apps and keys
+        working-directory: worker
+        run: |
+          ts=$(node scripts/dev-seed.mjs --app ts-client --prefix t)
+          echo "::add-mask::$ts"
+          py=$(node scripts/dev-seed.mjs --app py-client --prefix p)
+          echo "::add-mask::$py"
+          {
+            echo "KEY_TS=$ts"
+            echo "KEY_PY=$py"
+          } >> "$GITHUB_ENV"
+      - name: Start wrangler dev as the API host
+        working-directory: worker
+        run: |
+          npx wrangler dev --local-upstream api.localhost --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 5 -o /dev/null -H "authorization: Bearer $KEY_TS" http://127.0.0.1:8787/v1/me; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/wrangler.log"
+          exit 1
+      - name: TypeScript client
+        working-directory: clients/typescript
+        env:
+          KISA_BASE_URL: http://127.0.0.1:8787
+          KISA_API_KEY: ${{ env.KEY_TS }}
+          # Here a skipped integration test is a failure, not a pass.
+          KISA_INTEGRATION_REQUIRED: "1"
+        run: npx vitest run test/integration.test.ts
+      - name: Python client
+        working-directory: clients/python
+        env:
+          KISA_BASE_URL: http://127.0.0.1:8787
+          KISA_API_KEY: ${{ env.KEY_PY }}
+          KISA_INTEGRATION_REQUIRED: "1"
+        run: uv run --locked pytest tests/test_integration.py
+      - name: Show the wrangler log on failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/wrangler.log" || true

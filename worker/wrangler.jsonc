@@ -1,0 +1,50 @@
+// Kısa: configuration for local development and tests.
+// For a real deployment, copy wrangler.production.example.jsonc to
+// wrangler.production.jsonc (ignored by git) and fill in your own values.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "kisa",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // Never serve on workers.dev or on preview URLs (decisions §1).
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Invocation logs off: request URLs can contain sealed share slugs.
+  "observability": { "enabled": false },
+
+  "vars": {
+    "SHORT_HOST": "short.localhost",
+    "SHORT_HOST_ALIASES": "",
+    "API_HOST": "api.localhost",
+    "ADMIN_HOST": "admin.localhost",
+    "ADMIN_EMAILS": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "ACCESS_IDPS": "",
+    "HOME_URL": "",
+    "NOT_FOUND_URL": "",
+    // Local development only: signs every admin.localhost request in as this
+    // email. Ignored unless ADMIN_HOST ends in .localhost.
+    "DEV_ADMIN_EMAIL": "dev@example.com"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kisa",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "analytics_engine_datasets": [
+    { "binding": "VISITS", "dataset": "kisa_visits" }
+  ],
+
+  "ratelimits": [
+    { "name": "RL_KEY", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_HEAVY", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

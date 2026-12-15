@@ -1,0 +1,30 @@
+# Keeps the pinned commits, image digests and lock files current. A version must be public for
+# seven days before Dependabot proposes it, as Semgrep's and zizmor's rules ask.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  # Each tool under tools/ has one FROM line: its image pin.
+  - package-ecosystem: docker
+    directories:
+      - /tools/gitleaks
+      - /tools/semgrep
+      - /tools/trivy
+      - /tools/shellcheck
+      - /tools/actionlint
+      - /tools/zizmor
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  # The npm workspaces (worker, clients/typescript) share the root lock file.
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: uv
+    directories:
+      - /
+      - /clients/python
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }

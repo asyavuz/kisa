@@ -1,0 +1,37 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+.wrangler/
+
+# Local secrets: never commit these
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors and OS
+.DS_Store
+.idea/
+*.log
+
+# Operator-specific deployment configuration
+worker/wrangler.production.jsonc
+
+# Coverage and other reports of make coverage, for SonarQube.
+reports/
+.coverage
+.coverage.*
+
+# Agent worktrees (temporary copies of this repository) and the SonarQube scanner's work folder.
+.claude/worktrees/
+.scannerwork/

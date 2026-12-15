@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Before each commit: the fast checks of exactly what is staged (scripts/staged_checks.sh), then
+# the SonarQube scan of the staged tree with the quality gate. Turned on by `make hooks`.
+# Don't bypass it with --no-verify: fix what it finds, or ask the owner for a recorded exception.
+set -euo pipefail
+repo="$(git rev-parse --show-toplevel)"
+
+"$repo/scripts/staged_checks.sh"
+
+# SonarQube reads no Markdown: a commit of documentation alone needs no scan.
+changed="$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMRTD)"
+if [[ -n "$changed" ]] && grep -qvE '(\.md$|^docs/|^LICENSE$|/LICENSE$)' <<<"$changed"; then
+  "$repo/scripts/sonar_scan.sh" --staged
+fi

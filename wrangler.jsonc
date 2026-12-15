@@ -1,0 +1,57 @@
+// Kısa: the configuration that the Deploy to Cloudflare button deploys (README,
+// "Install"). The button copies this repository into yours, creates the D1
+// database and deploys with `npm run deploy`, which applies the migrations first.
+//
+// After that, this file in your copy is the source of truth: set the values
+// below there, and each push deploys them. The README walks through the custom
+// domains and Cloudflare Access that come next.
+//
+// Local development uses worker/wrangler.jsonc; a deployment by hand,
+// worker/wrangler.production.jsonc.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kisa",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // Never serve on workers.dev or on preview URLs (decisions §1). Kısa answers
+  // only on the custom domains you add after the first deploy.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Variables set in the dashboard and absent here survive a deploy.
+  "keep_vars": true,
+
+  // Invocation logs off: request URLs can contain sealed share slugs.
+  "observability": { "enabled": false },
+
+  // Placeholders under example.com, which nobody can own: replace them.
+  "vars": {
+    "SHORT_HOST": "s.example.com",
+    "SHORT_HOST_ALIASES": "",
+    "API_HOST": "api.s.example.com",
+    "ADMIN_HOST": "admin.s.example.com",
+    "ADMIN_EMAILS": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "ACCESS_IDPS": "",
+    "HOME_URL": "",
+    "NOT_FOUND_URL": ""
+  },
+
+  // No database_id: the button creates the database and writes its ID here.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "kisa", "migrations_dir": "worker/migrations" }
+  ],
+
+  "analytics_engine_datasets": [
+    { "binding": "VISITS", "dataset": "kisa_visits" }
+  ],
+
+  // Analytics SQL binding for stats.
+  "analytics": { "binding": "VISITS_SQL" },
+
+  "ratelimits": [
+    { "name": "RL_KEY", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_HEAVY", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

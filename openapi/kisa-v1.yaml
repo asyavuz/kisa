@@ -1,0 +1,615 @@
+openapi: 3.1.0
+info:
+  title: Kısa API
+  version: 0.1.0
+  summary: Short links for your own apps, on your own domain.
+  description: |
+    The app API of a Kısa installation. Every installation is private to its
+    operator: the hosts below are placeholders for the operator's own.
+
+    * Authenticate with an app key, either as `Authorization: Bearer <key>`
+      or as `X-Api-Key: <key>` (not both).
+    * Request bodies are `application/json` of at most 16 KiB (64 KiB for a
+      batch). Unknown fields are refused.
+    * Errors are RFC 9457 problem details (`application/problem+json`) with
+      a stable `code`. Besides the responses listed per operation, any
+      endpoint can answer `400` when both key headers are sent, `405` (with
+      `Allow`) for an unsupported method, and `500` for an unexpected
+      failure. `401` responses carry `WWW-Authenticate: Bearer`.
+    * Responses are never cached (`Cache-Control: no-store`) and the API
+      sends no CORS headers: call it from servers, not browsers.
+
+    See docs/decisions.md in the repository for the full design.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://{apiHost}
+    variables:
+      apiHost:
+        default: api.short.example
+        description: The installation's API_HOST.
+security:
+  - bearer: []
+  - apiKey: []
+
+paths:
+  /v1/me:
+    get:
+      operationId: getMe
+      summary: The calling key and its app
+      responses:
+        "200":
+          description: The key and app.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/links:
+    post:
+      operationId: createLink
+      summary: Create a link, or return the one that already matches
+      description: |
+        Without `slug`, Kısa generates a 7-character slug at the root. A
+        permanent generated link is reused for the same URL (200). With
+        `slug`, the link lives at `/<prefix>/<slug>`: a live link with the
+        same slug and the same URL, expiry and sealing is returned as it is
+        (200); anything else, including an expired link with that slug, is
+        `slug_taken` (409). Use PATCH to change or extend a link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateLink" }
+      responses:
+        "200":
+          description: An identical link already existed. Sealed links are revealed, as the caller already knows the slug and URL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Link" }
+        "201":
+          description: Created. This is the only response that shows a sealed link's slug, short URL and URL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Link" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409":
+          description: "`slug_taken`: the slug points elsewhere. `link` is present when the slug belongs to the same app."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/SlugTakenProblem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    get:
+      operationId: listLinks
+      summary: The app's links, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: "`next_cursor` from the previous page."
+          schema: { type: string }
+        - name: origin
+          in: query
+          description: Only links whose destination has this origin, such as `https://example.com`.
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LinkPage" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/links/batch:
+    post:
+      operationId: createLinks
+      summary: Create 1 to 20 links in one request
+      description: |
+        Each item is handled as `POST /v1/links` would, in order, and has its
+        own result. The request as a whole succeeds (200) even when items
+        fail. Sealed links appear in the limited view: unlike a single create,
+        batch results never show their slug, short URL or URL. An item with
+        status 503 wasn't completed (the database failed or the request ran
+        out of queries); it and any later items can be sent again. Before
+        answering 503, the API checks whether the database saved the item
+        anyway, and answers 201 if it did. Only if that check fails too can a
+        503 item exist after all: a generated link with an expiry is then made
+        twice if sent again. Counts against the heavy rate limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [links]
+              properties:
+                links:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { $ref: "#/components/schemas/CreateLink" }
+      responses:
+        "200":
+          description: One result per item, in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/BatchResult" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/links/by-slug/{slug}:
+    get:
+      operationId: getLinkBySlug
+      summary: Find one of the app's chosen-slug links
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: The slug without the prefix. Case-insensitive.
+          schema: { $ref: "#/components/schemas/Slug" }
+      responses:
+        "200":
+          description: The link. A sealed link's slug, short URL and URL are null.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Link" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/links/{id}:
+    parameters:
+      - $ref: "#/components/parameters/LinkId"
+    get:
+      operationId: getLink
+      summary: One of the app's links
+      responses:
+        "200":
+          description: The link. A sealed link's slug, short URL and URL are null.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Link" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: updateLink
+      summary: Change a link's URL, expiry or note
+      description: |
+        Only the fields sent change; `null` clears `expires_at` or `note`.
+        The current destination and the new one must both be on the key's
+        allowed hosts. Root links can't be changed with a key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateLink" }
+      responses:
+        "200":
+          description: The link after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Link" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteLink
+      summary: Delete a link
+      description: The link stops redirecting at once. A generated slug is never reused; a chosen slug can be used again by the same app.
+      responses:
+        "204":
+          description: Deleted.
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/links/{id}/stats:
+    parameters:
+      - $ref: "#/components/parameters/LinkId"
+    get:
+      operationId: getLinkStats
+      summary: Visits to one link
+      description: Counts against the heavy rate limit.
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/Bots"
+      responses:
+        "200": { $ref: "#/components/responses/Stats" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/links/rewrite-origin:
+    post:
+      operationId: rewriteOrigin
+      summary: Move links from one origin to another, one page at a time
+      description: |
+        Rewrites up to 200 links per call whose destination's origin is
+        exactly `from` (scheme, host and port), replacing it with `to` and
+        keeping path, query and fragment. Call again with `after: next` until `next` is null. Links
+        that can't move are listed in `skipped`. Both origins must be on the
+        key's allowed hosts, and they must differ. `updated` counts the links
+        this call moved. Counts against the heavy rate limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [from, to]
+              properties:
+                from: { $ref: "#/components/schemas/Origin" }
+                to: { $ref: "#/components/schemas/Origin" }
+                after:
+                  description: "`next` from the previous call."
+                  oneOf:
+                    - $ref: "#/components/schemas/LinkId"
+                    - type: "null"
+      responses:
+        "200":
+          description: One page done.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RewriteResult" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/stats:
+    get:
+      operationId: getStats
+      summary: Visits to all of the app's links
+      description: Counts against the heavy rate limit.
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - $ref: "#/components/parameters/Bots"
+      responses:
+        "200": { $ref: "#/components/responses/Stats" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: "An app key: `kisa_` + 12 base32 characters + `_` + 43 base62 characters."
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+
+  parameters:
+    LinkId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/LinkId" }
+    From:
+      name: from
+      in: query
+      description: First day, inclusive, in UTC. Defaults to 29 days before `to`. At most 89 days ago.
+      schema: { type: string, format: date }
+    To:
+      name: to
+      in: query
+      description: Last day, inclusive, in UTC. Defaults to today. Not in the future.
+      schema: { type: string, format: date }
+    Bots:
+      name: bots
+      in: query
+      description: Bots are left out unless this is `include`.
+      schema: { type: string, enum: [include] }
+
+  responses:
+    Problem:
+      description: An RFC 9457 problem. `Retry-After` accompanies 429 and 503.
+      headers:
+        Retry-After:
+          description: Seconds to wait, on 429 and 503.
+          schema: { type: integer }
+        WWW-Authenticate:
+          description: "`Bearer`, on 401."
+          schema: { type: string }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Stats:
+      description: "Visit counts, or `{ \"analytics\": false }` when the app doesn't record visits."
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/Stats"
+              - $ref: "#/components/schemas/StatsOff"
+
+  schemas:
+    LinkId:
+      type: string
+      pattern: "^lnk_[a-z2-7]{12}$"
+      examples: [lnk_a2b3c4d5e6f7]
+    Slug:
+      type: string
+      pattern: "^[A-Za-z0-9-]{1,64}$"
+    Origin:
+      type: string
+      description: A scheme and host (and port), such as `https://example.com`.
+      examples: ["https://example.com"]
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339 with upper-case T and Z (or an offset). Sent values must be real dates and times, no later than 9999-12-31T23:59:59Z.
+
+    CreateLink:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          description: An absolute http or https URL with a DNS host name on one of the key's allowed hosts.
+        slug:
+          description: A chosen slug, placed under the app's prefix. Stored in lower case. Omit for a generated slug.
+          oneOf:
+            - $ref: "#/components/schemas/Slug"
+            - type: "null"
+        expires_at:
+          description: When the link stops working, at least 60 seconds from now. Null or omitted for never.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        note:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: "null"
+        sealed:
+          type: boolean
+          default: false
+          description: Hide the slug, short URL and URL from every later response. Needs a random slug of at least 26 characters.
+
+    UpdateLink:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+        expires_at:
+          description: Null clears it. A new expiry must be at least 60 seconds from now; resending the current one is allowed.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        note:
+          oneOf:
+            - type: string
+              maxLength: 500
+            - type: "null"
+
+    Link:
+      type: object
+      required: [id, kind, sealed, slug, short_url, url, origin, expires_at, note, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/LinkId" }
+        kind:
+          type: string
+          enum: [generated, chosen, root]
+        sealed: { type: boolean }
+        slug:
+          type: [string, "null"]
+          description: Null for a sealed link, except in the create response.
+        short_url:
+          type: [string, "null"]
+          format: uri
+        url:
+          type: [string, "null"]
+          format: uri
+        origin: { $ref: "#/components/schemas/Origin" }
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        note:
+          type: [string, "null"]
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+
+    LinkPage:
+      type: object
+      required: [links, next_cursor]
+      properties:
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/Link" }
+        next_cursor:
+          type: [string, "null"]
+
+    BatchResult:
+      oneOf:
+        - type: object
+          required: [status, link]
+          properties:
+            status: { type: integer, enum: [200, 201] }
+            link: { $ref: "#/components/schemas/Link" }
+        - type: object
+          required: [status, error]
+          properties:
+            status: { type: integer }
+            error: { $ref: "#/components/schemas/SlugTakenProblem" }
+
+    RewriteResult:
+      type: object
+      required: [updated, skipped, next]
+      properties:
+        updated: { type: integer }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [id, reason]
+            properties:
+              id: { $ref: "#/components/schemas/LinkId" }
+              reason:
+                type: string
+                enum: [url_taken, too_long]
+        next:
+          oneOf:
+            - $ref: "#/components/schemas/LinkId"
+            - type: "null"
+
+    Me:
+      type: object
+      required: [app, key, version]
+      properties:
+        app:
+          type: object
+          required: [id, name, prefix, analytics]
+          properties:
+            id: { type: string }
+            name: { type: string }
+            prefix:
+              type: string
+              description: Chosen slugs live at `/<prefix>/<slug>` on the short host.
+            analytics: { type: boolean }
+        key:
+          type: object
+          required: [id, label, allowed_hosts, created_at]
+          properties:
+            id: { type: string }
+            label: { type: [string, "null"] }
+            allowed_hosts:
+              type: array
+              items: { type: string }
+            created_at: { $ref: "#/components/schemas/Timestamp" }
+        version:
+          type: string
+          description: The release of Kısa that answered, such as `0.1.0` (semantic versioning).
+
+    Bucket:
+      type: object
+      required: [value, visits]
+      properties:
+        value: { type: string }
+        visits: { type: integer }
+
+    Stats:
+      type: object
+      description: Counts are estimates from sampled data. Country, referrer, device and browser come from the visitor and are unverified.
+      required: [analytics, from, to, visits, daily, countries, referrers, devices, browsers]
+      properties:
+        analytics: { type: boolean, const: true }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        visits: { type: integer }
+        daily:
+          type: array
+          items:
+            type: object
+            required: [date, visits]
+            properties:
+              date: { type: string, format: date }
+              visits: { type: integer }
+        countries: { type: array, items: { $ref: "#/components/schemas/Bucket" } }
+        referrers: { type: array, items: { $ref: "#/components/schemas/Bucket" } }
+        devices: { type: array, items: { $ref: "#/components/schemas/Bucket" } }
+        browsers: { type: array, items: { $ref: "#/components/schemas/Bucket" } }
+
+    StatsOff:
+      type: object
+      required: [analytics]
+      properties:
+        analytics: { type: boolean, const: false }
+
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - unauthorized
+        - forbidden
+        - host_not_allowed
+        - app_suspended
+        - not_found
+        - method_not_allowed
+        - slug_taken
+        - url_taken
+        - edit_conflict
+        - payload_too_large
+        - unsupported_media_type
+        - rate_limited
+        - internal
+        - unavailable
+
+    Problem:
+      type: object
+      required: [type, status, title, code, detail]
+      properties:
+        type: { type: string, const: "about:blank" }
+        status: { type: integer }
+        title: { type: string }
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        detail: { type: string }
+
+    SlugTakenProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            link: { $ref: "#/components/schemas/Link" }

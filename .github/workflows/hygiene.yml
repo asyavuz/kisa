@@ -1,0 +1,32 @@
+# The secret scan of the whole history, on every pull request and every push, documentation
+# included. Every action is pinned by commit and every image by digest.
+name: Hygiene
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Secret scan of the whole history
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks
+        # The image is pinned in tools/gitleaks/Dockerfile, where Dependabot updates it.
+        run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          "$(sed -n 's/^FROM //p' tools/gitleaks/Dockerfile)"
+          git /repo --config /repo/.gitleaks.toml --redact --no-banner

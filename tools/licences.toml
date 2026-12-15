@@ -1,0 +1,67 @@
+# Each dependency has a licence compatible with Apache-2.0, the project's licence.
+# scripts/check_licences.py reads this file (make audit, CI's static analysis, the pre-push hook).
+#
+# A licence in `allowed` is permissive: any package may use it. Any other licence is allowed only
+# for the packages named under [[exception]], each with its reason, so that a new package under
+# such a licence fails the check until someone has looked at it and named it here. A package name
+# may end in * for the variants of one package for each platform. A licence of "" means that the
+# package names no licence at all. Each exception goes to the owner before it lands.
+
+allowed = [
+  "0BSD",
+  "Apache-2.0",
+  "BlueOak-1.0.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MIT-CMU",
+  "PSF-2.0",
+  "Python-2.0",
+  "Unlicense",
+  "Zlib",
+]
+
+[[exception]]
+ecosystem = "npm"
+packages = ["@img/sharp-libvips-*", "@img/sharp-win32-*", "@img/sharp-wasm32"]
+licence = "LGPL-3.0-or-later"
+reason = "The prebuilt libvips of sharp, which Miniflare (Wrangler's local runtime) loads in wrangler dev and the tests. A development tool, used unmodified, never part of the Worker's bundle. The win32 and wasm32 packages add Apache-2.0 and MIT, both allowed."
+
+[[exception]]
+ecosystem = "npm"
+packages = ["lightningcss", "lightningcss-*"]
+licence = "MPL-2.0"
+reason = "The CSS compiler of Vite, which Vitest runs the tests with. A development tool, used unmodified, never part of the Worker's bundle."
+
+[[exception]]
+ecosystem = "npm"
+packages = ["eslint-plugin-sonarjs", "@sonarsource/analyzer-commons-configurations"]
+licence = "LGPL-3.0-only"
+reason = "SonarJS rules for the lint (cognitive complexity, as SonarQube measures it). A development tool, never shipped."
+
+[[exception]]
+ecosystem = "python"
+packages = ["pysonar"]
+licence = "LGPL-3.0-only"
+reason = "The SonarQube scanner of the pre-commit and pre-push hooks. A development tool, never shipped."
+
+[[exception]]
+ecosystem = "python"
+packages = ["certifi", "pathspec"]
+licence = "MPL-2.0"
+reason = "Used unmodified: certifi is the CA bundle of httpx (the Python client's HTTP library) and of the scanner; pathspec is read by mypy. The MPL covers changes to its own files."
+
+[[exception]]
+ecosystem = "python"
+packages = ["jproperties"]
+licence = "BSD"
+reason = "Read by the SonarQube scanner, a development tool. Its metadata names only the BSD classifier; its licence file is BSD-3-Clause."
+
+[[exception]]
+ecosystem = "npm"
+packages = ["@fontsource/bricolage-grotesque", "@fontsource/instrument-sans", "@fontsource/jetbrains-mono"]
+licence = "OFL-1.1"
+reason = "The Bricolage Grotesque, Instrument Sans and JetBrains Mono fonts of the admin panel. worker/scripts/assets.mjs copies ten woff2 files, unmodified, into the Worker's bundle, with the licences beside them (worker/src/admin/generated/OFL-*.txt); the OFL allows bundling a font with any software as long as the font itself isn't sold alone."

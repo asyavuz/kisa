@@ -1,0 +1,7 @@
+# Secret scan configuration: gitleaks' default rules, for each commit's staged files
+# (scripts/staged_checks.sh) and the whole history (.github/workflows/hygiene.yml). An exception
+# must name the rules it is for and be as narrow as possible; each goes to the owner before it lands.
+title = "Kısa"
+
+[extend]
+useDefault = true
