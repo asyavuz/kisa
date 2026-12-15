@@ -69,6 +69,8 @@ class KisaClient:
             del api_key
             raise ValueError(_core.BAD_API_KEY)
         try:
+            # In the try, so the key is gone from this frame by the time a refusal leaves it.
+            _core.check_user_agent(user_agent)
             self._http = httpx.Client(
                 base_url=self._base_url,
                 headers=_core.headers(api_key, user_agent),

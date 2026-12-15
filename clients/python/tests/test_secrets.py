@@ -145,6 +145,23 @@ async def test_a_key_echoed_back_is_removed_from_the_async_error(echo: str) -> N
     assert_error_clean(info.value)
 
 
+BAD_USER_AGENTS = ["caf\u00e9/1.0", "app/1\r\nX-Evil: 1", "tab\there", "   ", ""]
+
+
+@pytest.mark.parametrize("user_agent", BAD_USER_AGENTS)
+@pytest.mark.parametrize("make", [KisaClient, AsyncKisaClient])
+def test_a_bad_user_agent_is_refused_before_the_key_is_used(user_agent: str, make: type) -> None:
+    with pytest.raises(ValueError, match="user_agent") as info:
+        make(BASE, KEY, user_agent=user_agent)
+    assert_clean(str(info.value))
+    assert_locals_clean(info.value)
+
+
+def test_a_user_agent_that_is_not_a_string_is_refused() -> None:
+    with pytest.raises(TypeError, match="user_agent"):
+        KisaClient(BASE, KEY, user_agent=b"bytes/1.0")  # type: ignore[arg-type]
+
+
 def test_the_rest_of_an_echoing_problem_is_kept() -> None:
     rec = Recorder(problem_response(400, "invalid_request", f"Bad header: Bearer {KEY}"))
     with make_client(rec) as client, pytest.raises(KisaError) as info:
