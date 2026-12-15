@@ -49,6 +49,7 @@ type C = Context<AdminEnv>;
 
 const SECURITY_HEADERS: Record<string, string> = {
   "cache-control": "no-store",
+  "strict-transport-security": "max-age=31536000",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "cross-origin-opener-policy": "same-origin",

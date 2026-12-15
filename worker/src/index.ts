@@ -9,6 +9,7 @@ import { handleShort } from "./short/redirect";
 
 const API_HEADERS: Record<string, string> = {
   "cache-control": "no-store",
+  "strict-transport-security": "max-age=31536000",
   "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
 };

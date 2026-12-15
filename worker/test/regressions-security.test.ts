@@ -2,7 +2,7 @@
 // against the code it was written for, and asserts the behaviour the fix promises.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { admin, API, call, harness, resetDb, seed, type Harness, type Seed } from "./helpers";
+import { admin, API, call, harness, resetDb, seed, SHORT, type Harness, type Seed } from "./helpers";
 
 let h: Harness;
 let s: Seed;
@@ -54,5 +54,14 @@ describe("names and labels lose control and direction characters", () => {
     const confirms = page.match(/data-confirm="[^"]*"/g) ?? [];
     expect(confirms.some((c) => c.includes("oldlabel"))).toBe(true);
     for (const c of confirms) expect(c).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+  });
+});
+
+describe("HTTPS is remembered by browsers on each host", () => {
+  it("sends Strict-Transport-Security from the panel, the API and the short host", async () => {
+    const panel = await admin(h, "owner@example.com", "GET", "/");
+    const apiRes = await call(h, "GET", `https://${API}/v1/me`, { headers: { authorization: `Bearer ${s.keyA}` } });
+    const short = await call(h, "GET", `https://${SHORT}/nothing-here`);
+    for (const res of [panel, apiRes, short]) expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
   });
 });
