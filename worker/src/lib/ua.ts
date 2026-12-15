@@ -1,7 +1,7 @@
 // Coarse, fixed-vocabulary classification of visitors. See docs/decisions.md §7.
 // Every value here comes from the visitor and can be forged.
 
-import { getDomain } from "tldts";
+import { parse } from "tldts";
 
 export type Device = "mobile" | "tablet" | "desktop" | "bot" | "other";
 export type Browser = "chrome" | "safari" | "firefox" | "edge" | "opera" | "samsung" | "other";
@@ -42,7 +42,11 @@ export function referrerDomain(referer: string | null): string {
   } catch {
     return "other";
   }
-  const domain = getDomain(host);
+  // A public name only: a private one (nas.local, payroll.corp, printer.home.arpa) names a device or
+  // a network, which visit counts must not keep.
+  const p = parse(host);
+  if (!p.isIcann || p.publicSuffix === "home.arpa") return "other";
+  const domain = p.domain;
   return domain && /^[a-z0-9.-]{1,253}$/.test(domain) ? domain : "other";
 }
 

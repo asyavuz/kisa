@@ -2,6 +2,7 @@
 // against the code it was written for, and asserts the behaviour the fix promises.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { referrerDomain } from "../src/lib/ua";
 import { admin, API, call, harness, resetDb, seed, SHORT, type Harness, type Seed } from "./helpers";
 
 let h: Harness;
@@ -63,5 +64,15 @@ describe("HTTPS is remembered by browsers on each host", () => {
     const apiRes = await call(h, "GET", `https://${API}/v1/me`, { headers: { authorization: `Bearer ${s.keyA}` } });
     const short = await call(h, "GET", `https://${SHORT}/nothing-here`);
     for (const res of [panel, apiRes, short]) expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
+  });
+});
+
+describe("visit counts keep only public referrer names", () => {
+  it("counts a private host name as other", () => {
+    for (const r of ["https://jsmith-laptop.local:8080/notes", "https://payroll.corp/emp/1", "https://nas.home.arpa/", "https://intranet/x"]) {
+      expect(referrerDomain(r)).toBe("other");
+    }
+    expect(referrerDomain("https://www.google.com/search?q=x")).toBe("google.com");
+    expect(referrerDomain("https://a.b.example.co.uk/")).toBe("example.co.uk");
   });
 });
