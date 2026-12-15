@@ -729,7 +729,8 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
   - The first sign-in by any listed email creates **one owner per listed
     email**, each with that identity, and writes `admin.bootstrap` audit rows,
     in one guarded batch.
-  - From then on the variable is ignored, and the panel suggests removing it.
+  - From then on the variable is ignored, and the panel suggests setting it to
+    `""`: with `keep_vars`, a deploy keeps a variable the file no longer names.
 - **Recovery** of a locked-out installation uses a documented
   `wrangler d1 execute` script. The script also writes an `admin.recover` audit
   row.

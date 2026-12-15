@@ -106,7 +106,7 @@ export const AppsPage: FC<{ apps: AppSummary[]; bootstrapSet: boolean; ignoredSe
     {bootstrapSet && (
       <Note icon="alert" tone="warn">
         <p>
-          ADMIN_EMAILS is still set. It was only needed for the first sign-in and is now ignored: remove it from the Worker's configuration. Manage administrators on the
+          ADMIN_EMAILS is still set. It was only needed for the first sign-in and is now ignored: set it to "" in the Worker's configuration (a deleted line keeps its old value). Manage administrators on the
           Administrators page.
         </p>
       </Note>
