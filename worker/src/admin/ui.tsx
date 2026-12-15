@@ -46,13 +46,24 @@ export const Short: FC<{ host: string; path: string }> = ({ host, path }) => (
   </span>
 );
 
+/**
+ * The most pieces a URL is drawn in. The rest of a long path stays one piece, so that a URL made
+ * of slashes (up to 2,048 of them) can't make a page of links heavy to render.
+ */
+const MAX_URL_PIECES = 16;
+
 /** A URL in pieces that end at a path slash, each with its offset: the scheme and host stay together. */
 function urlSegments(url: string): { at: number; text: string }[] {
   const head = /^[a-z][a-z0-9+.-]*:\/\/[^/]*\//i.exec(url)?.[0] ?? "";
   const out = head ? [{ at: 0, text: head }] : [];
   let at = head.length;
   for (const text of url.slice(at).split(/(?<=\/)/)) {
-    if (text) out.push({ at, text });
+    if (!text) continue;
+    if (out.length === MAX_URL_PIECES - 1) {
+      out.push({ at, text: url.slice(at) });
+      break;
+    }
+    out.push({ at, text });
     at += text.length;
   }
   return out;

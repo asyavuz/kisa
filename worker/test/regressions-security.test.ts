@@ -2,7 +2,7 @@
 // against the code it was written for, and asserts the behaviour the fix promises.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { admin, harness, resetDb, seed, type Harness, type Seed } from "./helpers";
+import { admin, API, call, harness, resetDb, seed, type Harness, type Seed } from "./helpers";
 
 let h: Harness;
 let s: Seed;
@@ -11,6 +11,17 @@ beforeEach(async () => {
   await resetDb();
   h = await harness();
   s = await seed(h);
+});
+
+describe("the panel draws what a key stores at a bounded cost", () => {
+  it("draws a URL of a thousand slashes in at most 16 pieces", async () => {
+    const url = `https://example.com/${"/".repeat(1000)}end`;
+    const created = await call(h, "POST", `https://${API}/v1/links`, { headers: { authorization: `Bearer ${s.keyA}` }, json: { url } });
+    expect(created.status).toBe(201);
+    const page = await (await admin(h, "owner@example.com", "GET", "/apps/alpha")).text();
+    expect(page.match(/<wbr\/?>/g)?.length ?? 0).toBeLessThanOrEqual(16);
+    expect(page).toContain("/".repeat(100));
+  });
 });
 
 describe("names and labels lose control and direction characters", () => {
