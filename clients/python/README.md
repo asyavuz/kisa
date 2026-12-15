@@ -80,7 +80,8 @@ KisaClient(base_url, api_key, *, timeout=10.0, transport=None, user_agent=None)
   environment variable, not in code.
 - **`transport`** takes any httpx transport, such as `httpx.MockTransport` in
   tests (`httpx.AsyncBaseTransport` for the async client).
-- **`user_agent`** replaces the default `kisa-client-python/<version>`.
+- **`user_agent`** replaces the default `kisa-client-python/<version>`. It must be printable
+  ASCII, without line breaks, or the client raises `ValueError`.
 
 Use the client as a context manager, or call `close()` (`await close()` for
 the async client) when you are done.
@@ -176,7 +177,7 @@ Every failure raises `kisa.KisaError`:
 | `status` | The HTTP status, or `0` when there was no response |
 | `code` | The API's error code, or `network`, `timeout` or `invalid_response` |
 | `title`, `detail` | From the problem details (the server's `detail` never repeats a slug, URL or key), or the client's own explanation |
-| `retry_after` | Seconds from the `Retry-After` header, or `None` |
+| `retry_after` | Seconds from the `Retry-After` header, at most 3600, or `None` |
 | `link` | For `slug_taken`, the existing link when the server sent it |
 | `problem` | The raw problem details object, or `None` |
 

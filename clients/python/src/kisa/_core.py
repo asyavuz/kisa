@@ -92,6 +92,19 @@ def normalise_base_url(base_url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}{path}"
 
 
+_HEADER_TEXT = re.compile(r"[\x20-\x7e]+")
+
+
+def check_user_agent(user_agent: str | None) -> None:
+    """Refuses a user agent that httpx would refuse later, with the key in the frame that raised."""
+    if user_agent is None:
+        return
+    if not isinstance(user_agent, str):
+        raise TypeError("user_agent must be a string")
+    if not _HEADER_TEXT.fullmatch(user_agent) or not user_agent.strip():
+        raise ValueError("user_agent must be printable ASCII, not blank and without line breaks")
+
+
 def headers(api_key: str, user_agent: str | None) -> dict[str, str]:
     return {
         "Authorization": f"Bearer {api_key}",
@@ -364,13 +377,20 @@ def redact(value: object, sent: httpx.Headers) -> object:
     return _replace(value, secret) if secret else value
 
 
+#: The longest wait a ``Retry-After`` is read as. Kısa asks for 60 seconds; a larger value, from a
+#: proxy or a broken server, must not make a caller that sleeps for it wait for days.
+MAX_RETRY_AFTER = 3600
+
+
 def parse_retry_after(value: str | None, now: _dt.datetime | None = None) -> int | None:
-    """Seconds from a ``Retry-After`` header: delta-seconds or an HTTP date."""
+    """Seconds from a ``Retry-After`` header (delta-seconds or an HTTP date), at most an hour."""
     if value is None:
         return None
     value = value.strip()
     if value.isascii() and value.isdigit():
-        return int(value)
+        # Long digit strings are not converted: int() refuses more than 4,300 digits.
+        digits = value.lstrip("0") or "0"
+        return MAX_RETRY_AFTER if len(digits) > 4 else min(int(digits), MAX_RETRY_AFTER)
     try:
         when = email.utils.parsedate_to_datetime(value)
     except (TypeError, ValueError, IndexError, OverflowError):
@@ -378,7 +398,7 @@ def parse_retry_after(value: str | None, now: _dt.datetime | None = None) -> int
     if when.tzinfo is None:
         when = when.replace(tzinfo=_dt.timezone.utc)
     current = now if now is not None else _dt.datetime.now(_dt.timezone.utc)
-    return max(0, math.ceil((when - current).total_seconds()))
+    return min(MAX_RETRY_AFTER, max(0, math.ceil((when - current).total_seconds())))
 
 
 def error_from_response(response: httpx.Response, sent: httpx.Headers) -> KisaError:

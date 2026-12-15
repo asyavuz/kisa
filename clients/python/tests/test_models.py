@@ -181,3 +181,8 @@ def test_retry_after_parsing() -> None:
     assert parse_retry_after("-5") is None
     assert parse_retry_after("soon") is None
     assert parse_retry_after("1.5") is None
+    # At most an hour, however it is written: int() alone would refuse 5,000 digits.
+    assert parse_retry_after("3601") == 3600
+    assert parse_retry_after("0000000060") == 60
+    assert parse_retry_after("9" * 5000) == 3600
+    assert parse_retry_after("Fri, 31 Dec 9999 23:59:59 GMT", now=now) == 3600
