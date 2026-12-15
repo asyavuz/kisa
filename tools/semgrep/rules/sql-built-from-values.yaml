@@ -3,10 +3,11 @@
 # ACTOR_IS_OWNER), or a template whose parts are such constants or a guard's `.sql`
 # (core/types.ts, guard()), which hold SQL only. Anything else in the text could carry a value.
 #
-# The rule checks the callers of D1 and of the Db wrapper (core/db.ts), whose own methods pass
-# their `sql` parameter on. The Analytics Engine stats query (core/stats.ts) is not D1 and is
-# outside the rule: its text is built from constant fragments and a closed set of column names,
-# and its values are bound.
+# The rule checks the callers of D1 (a receiver named db or d1, or c.get("db")) and of the Db
+# wrapper (core/db.ts), whose own methods pass their `sql` parameter on and are left out. It also
+# checks a guard fragment's `sql:` (a { sql, params } object), and the Analytics Engine stats
+# query (core/stats.ts), whose text may hold only the FROM clause `from`, the column `dim` (a
+# closed set) and constants: its values are bound.
 #
 # The fixture next to this file holds the cases the rule must catch (ruleid) and leave (ok);
 # `semgrep --test` runs them (make test-audit).
@@ -18,35 +19,62 @@ rules:
       SQL text is built from a value here. Bind the value with `?` and pass it as a parameter:
       only SQL constants (UPPER_CASE) and a guard's `.sql` may be part of the text.
     # Semgrep anchors each regex at the start of the text it reads.
-    pattern-either:
-      # The text is a value, or is built with one.
-      - patterns:
-          - pattern: $DB.$RUN($SQL, ...)
-          - metavariable-regex:
-              metavariable: $SQL
-              # Not one whole literal, one whole template or one SQL constant. Semgrep 1.188 leaves a
-              # template's closing backtick out of the text it binds, hence `?.
-              regex: ^(?!"(?:[^"\\]|\\.)*"$)(?!'(?:[^'\\]|\\.)*'$)(?!`[^`]*`?$)(?![A-Z][A-Z0-9_]*$)
-          - metavariable-regex:
-              metavariable: $RUN
-              regex: ^(prepare|stmt|first|all|run|exec)$
-          - metavariable-regex:
-              metavariable: $DB
-              regex: (?i)^((.*\.)?db|c\.get\(["']db["']\))$
-      # A template with a part that is neither an SQL constant nor a guard's `.sql`.
-      - patterns:
-          - pattern: $DB.$RUN(`...${$PART}...`, ...)
-          - metavariable-regex:
-              metavariable: $PART
-              regex: ^(?![A-Z][A-Z0-9_]*$)(?!\w+\.sql$)
-          - metavariable-regex:
-              metavariable: $RUN
-              regex: ^(prepare|stmt|first|all|run|exec)$
-          - metavariable-regex:
-              metavariable: $DB
-              regex: (?i)^((.*\.)?db|c\.get\(["']db["']\))$
-      # The same two cases for a call with type arguments, such as `await db.all<LinkRow>(...)`,
-      # read as text: Semgrep 1.188 parses an awaited call with type arguments as comparisons, so
-      # no call pattern matches it.
-      # The third alternative is a literal joined to something with +.
-      - pattern-regex: (?:\b(?:db|\w+\.DB)|c\.get\(["']db["']\))\s*\.\s*(?:prepare|stmt|first|all|run|exec)\s*<[^()]*?>\s*\(\s*(?=\S)(?:`[^`]*?\$\{(?![A-Z][A-Z0-9_]*\}|\w+\.sql\})|(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)\s*\+|(?!["'`]|[A-Z][A-Z0-9_]*\s*[,)]))
+    patterns:
+      # The Db wrapper's own methods hand their sql parameter to D1.
+      - pattern-not-inside: |
+          class Db { ... }
+      - pattern-either:
+          # The text is a value, or is built with one.
+          - patterns:
+              - pattern: $DB.$RUN($SQL, ...)
+              - metavariable-regex:
+                  metavariable: $SQL
+                  # Not one whole literal, one whole template or one SQL constant. Semgrep 1.188 leaves a
+                  # template's closing backtick out of the text it binds, hence `?.
+                  regex: ^(?!"(?:[^"\\]|\\.)*"$)(?!'(?:[^'\\]|\\.)*'$)(?!`[^`]*`?$)(?![A-Z][A-Z0-9_]*$)
+              - metavariable-regex:
+                  metavariable: $RUN
+                  regex: ^(prepare|stmt|first|all|run|exec)$
+              - metavariable-regex:
+                  metavariable: $DB
+                  regex: (?i)^((.*\.)?d[b1]|c\.get\(["']db["']\))$
+          # A template with a part that is neither an SQL constant nor a guard's `.sql`.
+          - patterns:
+              - pattern: $DB.$RUN(`...${$PART}...`, ...)
+              - metavariable-regex:
+                  metavariable: $PART
+                  regex: ^(?![A-Z][A-Z0-9_]*$)(?!\w+\.sql$)
+              - metavariable-regex:
+                  metavariable: $RUN
+                  regex: ^(prepare|stmt|first|all|run|exec)$
+              - metavariable-regex:
+                  metavariable: $DB
+                  regex: (?i)^((.*\.)?d[b1]|c\.get\(["']db["']\))$
+          # The same two cases for a call with type arguments, such as `await db.all<LinkRow>(...)`,
+          # read as text: Semgrep 1.188 parses an awaited call with type arguments as comparisons, so
+          # no call pattern matches it.
+          # The third alternative is a literal joined to something with +.
+          - pattern-regex: (?:\b(?:d[b1]|\w+\.DB)|c\.get\(["']db["']\))\s*\.\s*(?:prepare|stmt|first|all|run|exec)\s*<[^()]*?>\s*\(\s*(?=\S)(?:`[^`]*?\$\{(?![A-Z][A-Z0-9_]*\}|\w+\.sql\})|(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`)\s*\+|(?!["'`]|[A-Z][A-Z0-9_]*\s*[,)]))
+          # A guard fragment's sql: a template with a part that is neither a constant nor a
+          # fragment's .sql, or a value other than a literal, a constant or fragments joined.
+          - patterns:
+              - pattern: "{..., sql: `...${$PART}...`, ...}"
+              - metavariable-regex:
+                  metavariable: $PART
+                  regex: ^(?![A-Z][A-Z0-9_]*$)(?!\w+\.sql$)
+          - patterns:
+              - pattern: "{..., sql: $V, ...}"
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: ^(?!["'`])(?![A-Z][A-Z0-9_]*$)(?!\w+\.map\(\((\w+)\) => \1\.sql\)\.join\("[^"]*"\)$)
+          # The Analytics Engine query: only `from`, `dim` and constants in its text.
+          - patterns:
+              - pattern: "$AE.query({..., query: `...${$PART}...`, ...})"
+              - metavariable-regex:
+                  metavariable: $PART
+                  regex: ^(?!(?:from|dim)$)(?![A-Z][A-Z0-9_]*$)
+          - patterns:
+              - pattern: "$AE.query({..., query: $Q, ...})"
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: ^(?!["'`])(?![A-Z][A-Z0-9_]*$)
