@@ -60,5 +60,9 @@ export function guard(a: Actor): Fragment {
         sql: "EXISTS (SELECT 1 FROM api_keys k JOIN apps a ON a.id = k.app_id WHERE k.id = ? AND k.revoked_at IS NULL AND a.suspended_at IS NULL)",
         params: [a.keyId],
       }
-    : { sql: "EXISTS (SELECT 1 FROM admins WHERE id = ? AND disabled_at IS NULL)", params: [a.adminId] };
+    : // An administrator acts while active and still holding the email they signed in with.
+      {
+        sql: "EXISTS (SELECT 1 FROM admins ad JOIN admin_identities ai ON ai.admin_id = ad.id WHERE ad.id = ? AND ai.email = ? AND ad.disabled_at IS NULL)",
+        params: [a.adminId, a.email],
+      };
 }

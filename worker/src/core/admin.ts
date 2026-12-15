@@ -329,7 +329,13 @@ const OWNER_REMAINS = `EXISTS (SELECT 1 FROM admins o WHERE o.role = 'owner' AND
 const OTHER_OWNER = `EXISTS (SELECT 1 FROM admins o WHERE o.role = 'owner' AND o.disabled_at IS NULL AND o.id <> ?
   AND EXISTS (SELECT 1 FROM admin_identities i WHERE i.admin_id = o.id))`;
 
-const ACTOR_IS_OWNER = "EXISTS (SELECT 1 FROM admins WHERE id = ? AND role = 'owner' AND disabled_at IS NULL)";
+/**
+ * SQL: true if admin `?` is an active owner who still holds `?`, the email they signed in with. An
+ * owner whose identity another owner removed or moved meanwhile can't finish a change: two owners
+ * removing each other's emails at once can't both succeed and leave nobody who can sign in.
+ */
+const ACTOR_IS_OWNER = `EXISTS (SELECT 1 FROM admins a JOIN admin_identities ai ON ai.admin_id = a.id
+  WHERE a.id = ? AND ai.email = ? AND a.role = 'owner' AND a.disabled_at IS NULL)`;
 
 export async function addAdmin(db: Db, s: Session, input: { name: string; role: Role; emails: string[] }, now: number): Promise<string> {
   requireOwner(s);
@@ -349,13 +355,13 @@ export async function addAdmin(db: Db, s: Session, input: { name: string; role: 
     db.stmt(
       `INSERT INTO admins (id, name, role, created_at, created_by) SELECT ?, ?, ?, ?, ?
         WHERE ${ACTOR_IS_OWNER} AND NOT EXISTS (SELECT 1 FROM admin_identities WHERE email IN (SELECT value FROM json_each(?)))`,
-      id, name, input.role, now, s.admin.id, s.admin.id, list,
+      id, name, input.role, now, s.admin.id, s.admin.id, s.email, list,
     ),
     ...emails.map((e) =>
       db.stmt(`INSERT INTO admin_identities (email, admin_id, added_at, added_by) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM admins WHERE id = ?) ON CONFLICT DO NOTHING`, e, id, now, s.admin.id, id),
     ),
     db.stmt(`${AUDIT_INSERT} SELECT ?, ?, ?, 'admin.add', ?, ? WHERE EXISTS (SELECT 1 FROM admins WHERE id = ?)`, now, `admin:${s.admin.id}`, s.email, id, JSON.stringify({ name, role: input.role, emails }), id),
-    db.stmt(`SELECT EXISTS (SELECT 1 FROM admins WHERE id = ?) AS created, ${ACTOR_IS_OWNER} AS owner`, id, s.admin.id),
+    db.stmt(`SELECT EXISTS (SELECT 1 FROM admins WHERE id = ?) AS created, ${ACTOR_IS_OWNER} AS owner`, id, s.admin.id, s.email),
   ]);
   if (outcome?.created === 1) return id;
   if (outcome?.owner === 1) throw new ApiError("slug_taken", "One of the emails was just given to another administrator");
@@ -380,7 +386,7 @@ function renameStep(db: Db, s: Session, target: AdminRow, raw: string | undefine
   if (name === undefined || name === target.name) return null;
   if (name.length < 1 || name.length > 80) throw new ApiError("invalid_request", "The name must be 1 to 80 characters");
   return {
-    stmt: db.stmt(`UPDATE admins SET name = ? WHERE id = ? AND name = ? AND ${ACTOR_IS_OWNER}`, name, target.id, target.name, s.admin.id),
+    stmt: db.stmt(`UPDATE admins SET name = ? WHERE id = ? AND name = ? AND ${ACTOR_IS_OWNER}`, name, target.id, target.name, s.admin.id, s.email),
     action: "admin.rename",
     detail: { from: target.name, to: name },
     before: { sql: "EXISTS (SELECT 1 FROM admins WHERE id = ? AND name = ?)", params: [target.id, target.name] },
@@ -393,7 +399,7 @@ function roleStep(db: Db, s: Session, target: AdminRow, role: Role | undefined):
   if (target.id === s.admin.id) throw new ApiError("forbidden", "You can't change your own role");
   if (role !== "owner" && role !== "admin") throw new ApiError("invalid_request", "The role must be owner or admin");
   return {
-    stmt: db.stmt(`UPDATE admins SET role = ? WHERE id = ? AND role = ? AND ${ACTOR_IS_OWNER} AND (? = 'owner' OR ${OTHER_OWNER})`, role, target.id, target.role, s.admin.id, role, target.id),
+    stmt: db.stmt(`UPDATE admins SET role = ? WHERE id = ? AND role = ? AND ${ACTOR_IS_OWNER} AND (? = 'owner' OR ${OTHER_OWNER})`, role, target.id, target.role, s.admin.id, s.email, role, target.id),
     action: "admin.role",
     detail: { from: target.role, to: role },
     before: { sql: `EXISTS (SELECT 1 FROM admins WHERE id = ? AND role = ?) AND (? = 'owner' OR ${OTHER_OWNER})`, params: [target.id, target.role, role, target.id] },
@@ -406,7 +412,7 @@ function disableStep(db: Db, s: Session, target: AdminRow, disabled: boolean | u
   if (target.id === s.admin.id) throw new ApiError("forbidden", "You can't disable yourself");
   if (!disabled) {
     return {
-      stmt: db.stmt(`UPDATE admins SET disabled_at = NULL WHERE id = ? AND disabled_at IS NOT NULL AND ${ACTOR_IS_OWNER}`, target.id, s.admin.id),
+      stmt: db.stmt(`UPDATE admins SET disabled_at = NULL WHERE id = ? AND disabled_at IS NOT NULL AND ${ACTOR_IS_OWNER}`, target.id, s.admin.id, s.email),
       action: "admin.enable",
       detail: null,
       before: { sql: "EXISTS (SELECT 1 FROM admins WHERE id = ? AND disabled_at IS NOT NULL)", params: [target.id] },
@@ -414,7 +420,7 @@ function disableStep(db: Db, s: Session, target: AdminRow, disabled: boolean | u
     };
   }
   return {
-    stmt: db.stmt(`UPDATE admins SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL AND ${ACTOR_IS_OWNER} AND (role <> 'owner' OR ${OTHER_OWNER})`, now, target.id, s.admin.id, target.id),
+    stmt: db.stmt(`UPDATE admins SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL AND ${ACTOR_IS_OWNER} AND (role <> 'owner' OR ${OTHER_OWNER})`, now, target.id, s.admin.id, s.email, target.id),
     action: "admin.disable",
     detail: null,
     before: { sql: `EXISTS (SELECT 1 FROM admins WHERE id = ? AND disabled_at IS NULL AND (role <> 'owner' OR ${OTHER_OWNER}))`, params: [target.id, target.id] },
@@ -434,7 +440,7 @@ export async function updateAdmin(db: Db, s: Session, id: string, changes: { nam
   if (steps.length === 0) return;
   // Each audit row is written first, on the same condition as its change: the column as this
   // request read it, and the actor still an active owner. A request that lost a race is not credited.
-  const owner: Fragment = { sql: ACTOR_IS_OWNER, params: [s.admin.id] };
+  const owner: Fragment = { sql: ACTOR_IS_OWNER, params: [s.admin.id, s.email] };
   const all = allOf(...steps.map((step) => step.done), owner);
   const outcome = await db.batchThenFirst<{ done: number }>([
     ...steps.map((step) => auditIf(db, s, step.action, id, step.detail, now, allOf(step.before, owner))),
@@ -456,7 +462,7 @@ export async function addIdentity(db: Db, s: Session, adminId: string, rawEmail:
   const email = cleanEmail(rawEmail);
   if (!(await db.first("SELECT id FROM admins WHERE id = ?", adminId))) throw new ApiError("not_found");
   const results = await db.batch([
-    db.stmt(`INSERT INTO admin_identities (email, admin_id, added_at, added_by) SELECT ?, ?, ?, ? WHERE ${ACTOR_IS_OWNER} ON CONFLICT DO NOTHING`, email, adminId, now, s.admin.id, s.admin.id),
+    db.stmt(`INSERT INTO admin_identities (email, admin_id, added_at, added_by) SELECT ?, ?, ?, ? WHERE ${ACTOR_IS_OWNER} ON CONFLICT DO NOTHING`, email, adminId, now, s.admin.id, s.admin.id, s.email),
     // Straight after the insert, changes() says whether this request added the identity.
     db.stmt(`${AUDIT_INSERT} SELECT ?, ?, ?, 'identity.add', ?, ? WHERE changes() = 1`, now, `admin:${s.admin.id}`, s.email, adminId, JSON.stringify({ email })),
     // Read in the same transaction: whether it was added, and whose the email is now.
@@ -481,6 +487,9 @@ async function identityRefused(db: Db, s: Session, read: string, wanted: string 
   const actor = await db.first<AdminRow>("SELECT * FROM admins WHERE id = ?", s.admin.id);
   if (actor?.disabled_at !== null) throw new ApiError("unauthorized");
   if (actor.role !== "owner") throw new ApiError("forbidden", "Only owners can manage administrators");
+  // The email this request signed in with was removed or moved meanwhile.
+  const holds = await db.first("SELECT 1 AS held FROM admin_identities WHERE email = ? AND admin_id = ?", s.email, s.admin.id);
+  if (!holds) throw new ApiError("unauthorized");
   throw new ApiError("forbidden", "That would leave no active owner who can sign in");
 }
 
@@ -493,7 +502,7 @@ export async function removeIdentity(db: Db, s: Session, rawEmail: unknown, now:
   // The audit row and the delete share one condition, on the identity as this request read it.
   const removable: Fragment = {
     sql: `EXISTS (SELECT 1 FROM admin_identities WHERE email = ? AND admin_id = ?) AND ${ACTOR_IS_OWNER} AND ${OWNER_REMAINS}`,
-    params: [email, row.admin_id, s.admin.id, email],
+    params: [email, row.admin_id, s.admin.id, s.email, email],
   };
   const after = await db.batchThenFirst<{ admin_id: string }>([
     auditIf(db, s, "identity.remove", row.admin_id, { email }, now, removable),
@@ -521,7 +530,7 @@ export async function moveIdentity(db: Db, s: Session, rawEmail: unknown, toAdmi
   const movable: Fragment = {
     sql: `EXISTS (SELECT 1 FROM admin_identities WHERE email = ? AND admin_id = ?) AND ${ACTOR_IS_OWNER}
       AND (${OWNER_REMAINS} OR EXISTS (SELECT 1 FROM admins WHERE id = ? AND role = 'owner' AND disabled_at IS NULL))`,
-    params: [email, row.admin_id, s.admin.id, email, toAdminId],
+    params: [email, row.admin_id, s.admin.id, s.email, email, toAdminId],
   };
   const after = await db.batchThenFirst<{ admin_id: string }>([
     auditIf(db, s, "identity.move", toAdminId, { email, from: row.admin_id, from_name: row.name, to: toAdminId, to_name: to.name }, now, movable),
