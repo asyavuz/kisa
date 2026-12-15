@@ -379,3 +379,52 @@ def test_dev_seed_keeps_one_prefix_per_app(tmp_path: Path) -> None:
     (prefix,) = db.execute("SELECT prefix FROM apps WHERE id = 'demo'").fetchone()
     paths = db.execute("SELECT path FROM paths WHERE app_id = 'demo' AND kind = 'prefix'")
     assert [path for (path,) in paths] == [prefix]
+
+
+def sonar_address(tmp_path: Path, url: str) -> subprocess.CompletedProcess[str]:
+    """scripts/sonar_address.sh for SONAR_HOST_URL `url`, in a copy without a .env."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir(exist_ok=True)
+    for name in ("sonar_address.sh", "sonar_transport.sh"):
+        shutil.copy2(ROOT / "scripts" / name, scripts / name)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SONAR_HOST_URL": url}
+    return run(["scripts/sonar_address.sh"], tmp_path, env)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://sonar.example.com",
+        "https://192.168.1.10:9000",
+        "http://localhost:9000",
+        "http://user@127.0.0.1:9000/",
+        "http://[::1]:9000",
+    ],
+)
+def test_sonar_address_accepts_https_and_loopback_http(tmp_path: Path, url: str) -> None:
+    done = sonar_address(tmp_path, url)
+    assert (done.returncode, done.stdout) == (0, url.rstrip("/") + "\n")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.168.1.10:9000",
+        "HTTP://10.0.0.5",
+        "http://172.16.0.9:9000/",
+        "http://sonar.example.com",
+        "http://localhost.example.com",
+        "http://127.0.0.1.example.com",
+    ],
+)
+def test_sonar_address_refuses_plain_http_off_loopback_and_tailscale(
+    tmp_path: Path, url: str
+) -> None:
+    """The scan sends SONAR_TOKEN and downloads the scanner from this address: over plain http on
+    a LAN, another network reusing the range could take both. The message never names it."""
+    done = sonar_address(tmp_path, url)
+    assert done.returncode != 0
+    assert done.stdout == ""
+    host = url.split("//", 1)[1].split("/", 1)[0].split("@")[-1].split(":")[0].lower()
+    assert host not in done.stderr.lower()
+    assert "Tailscale" in done.stderr
