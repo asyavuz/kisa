@@ -275,8 +275,10 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
          FROM apps a ORDER BY a.name`,
     );
     const s = c.get("session");
-    const bootstrapSet = s.admin.role === "owner" && c.get("cfg").adminEmails.length > 0 && !c.get("cfg").devAdminEmail;
-    return page(c, 200, "Apps", <AppsPage apps={apps} bootstrapSet={bootstrapSet} />, s);
+    const cfg = c.get("cfg");
+    const owner = s.admin.role === "owner";
+    const bootstrapSet = owner && cfg.adminEmails.length > 0 && !cfg.devAdminEmail;
+    return page(c, 200, "Apps", <AppsPage apps={apps} bootstrapSet={bootstrapSet} ignoredSettings={owner ? cfg.ignoredSettings : []} />, s);
   });
 
   admin.get("/apps/:id", async (c) => {

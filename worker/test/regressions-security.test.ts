@@ -2,6 +2,7 @@
 // against the code it was written for, and asserts the behaviour the fix promises.
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { readConfig, type Bindings } from "../src/env";
 import { referrerDomain } from "../src/lib/ua";
 import { admin, API, call, harness, resetDb, seed, SHORT, type Harness, type Seed } from "./helpers";
 
@@ -74,5 +75,36 @@ describe("visit counts keep only public referrer names", () => {
     }
     expect(referrerDomain("https://www.google.com/search?q=x")).toBe("google.com");
     expect(referrerDomain("https://a.b.example.co.uk/")).toBe("example.co.uk");
+  });
+});
+
+describe("HOME_URL, NOT_FOUND_URL and the host settings", () => {
+  const base = (over: Partial<Bindings>): Bindings => ({ ...h.env, ...over });
+
+  it("ignores a redirect setting that would loop or isn't a URL, and says so", () => {
+    const cfg = readConfig(base({ HOME_URL: "example.com", NOT_FOUND_URL: `https://${SHORT}/missing` }));
+    expect(cfg.homeUrl).toBeNull();
+    expect(cfg.notFoundUrl).toBeNull();
+    expect(cfg.ignoredSettings).toEqual(["HOME_URL", "NOT_FOUND_URL"]);
+    const ok = readConfig(base({ HOME_URL: " https://example.com/welcome ", NOT_FOUND_URL: "" }));
+    expect(ok.homeUrl).toBe("https://example.com/welcome");
+    expect(ok.ignoredSettings).toEqual([]);
+  });
+
+  it("answers 404 at the root instead of looping when HOME_URL can't be used", async () => {
+    const res = await call(h, "GET", `https://${SHORT}/`, { env: { HOME_URL: "example.com" } });
+    expect(res.status).toBe(404);
+  });
+
+  it("tells the owners which setting is ignored", async () => {
+    h.env.NOT_FOUND_URL = "not a url";
+    const page = await (await admin(h, "owner@example.com", "GET", "/")).text();
+    expect(page).toContain("NOT_FOUND_URL is ignored");
+  });
+
+  it("writes a Unicode host in punycode, as the Host header carries it", () => {
+    const cfg = readConfig(base({ SHORT_HOST: "Kısa.Example." }));
+    expect(cfg.shortHost).toBe(new URL("https://kısa.example").hostname);
+    expect(cfg.shortHost.startsWith("xn--")).toBe(true);
   });
 });

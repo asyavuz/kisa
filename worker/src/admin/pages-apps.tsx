@@ -90,7 +90,7 @@ const NewAppDialog: FC = () => (
   </Dialog>
 );
 
-export const AppsPage: FC<{ apps: AppSummary[]; bootstrapSet: boolean }> = ({ apps, bootstrapSet }) => (
+export const AppsPage: FC<{ apps: AppSummary[]; bootstrapSet: boolean; ignoredSettings?: string[] }> = ({ apps, bootstrapSet, ignoredSettings = [] }) => (
   <>
     <PageHead
       title="Apps"
@@ -108,6 +108,14 @@ export const AppsPage: FC<{ apps: AppSummary[]; bootstrapSet: boolean }> = ({ ap
         <p>
           ADMIN_EMAILS is still set. It was only needed for the first sign-in and is now ignored: remove it from the Worker's configuration. Manage administrators on the
           Administrators page.
+        </p>
+      </Note>
+    )}
+    {ignoredSettings.length > 0 && (
+      <Note icon="alert" tone="warn">
+        <p>
+          {ignoredSettings.join(" and ")} {ignoredSettings.length === 1 ? "is" : "are"} ignored: each must be a whole http or https address, such as
+          https://example.com/, that doesn't lead back to the short host. Correct it in the Worker's configuration.
         </p>
       </Note>
     )}
