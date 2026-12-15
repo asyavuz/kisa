@@ -17,10 +17,11 @@ An app key belongs on a server anyway.
 
 ## Installation
 
-The package isn't published to npm yet. Build it from this repository:
+The package isn't published to npm, and a package of that name there is
+someone else's. Build it from this repository:
 
 ```sh
-git clone <your copy of the Kısa repository> kisa
+git clone https://github.com/asyavuz/kisa.git kisa
 cd kisa
 npm install
 npm run build --workspace clients/typescript
@@ -218,4 +219,5 @@ same database.
 
 ## Licence
 
-Apache License, Version 2.0, like the rest of Kısa.
+Apache License, Version 2.0, like the rest of Kısa. Provided "as is", without
+warranty of any kind: see the [disclaimer](../../README.md#disclaimer).
