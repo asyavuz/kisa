@@ -336,7 +336,9 @@ export const Dialog: FC<PropsWithChildren<{ id: string; title: string; lede?: Ch
 export const DialogForm: FC<
   PropsWithChildren<{ dialog: string; api: string; method?: string; done?: string; submit: string; tone?: "danger"; confirm?: Record<string, string> }>
 > = ({ dialog, api, method, done, submit, tone, confirm, children }) => (
-  <form class="dlg-form" data-api={api} data-method={method} data-done={done} {...confirm}>
+  // method="post": should the script not run, a native submit must not put the fields (a sealed
+  // slug, say) in the URL. The server refuses such a post, as it isn't JSON.
+  <form class="dlg-form" method="post" data-api={api} data-method={method} data-done={done} {...confirm}>
     <div class="dlg-body stack">{children}</div>
     <div class="dlg-foot">
       <Result />
@@ -360,7 +362,7 @@ export function confirmWith(title: string, text: string, action: string): Record
 export const ActButton: FC<
   PropsWithChildren<{ api: string; method?: string; done?: string; tone?: "danger" | "quiet"; confirm?: Record<string, string>; class?: string; fields?: Child }>
 > = ({ api, method, done, tone, confirm, class: cls, fields, children }) => (
-  <form class="act" data-api={api} data-method={method} data-done={done} {...confirm}>
+  <form class="act" method="post" data-api={api} data-method={method} data-done={done} {...confirm}>
     {fields}
     <button type="submit" class={["btn", tone, cls].filter(Boolean).join(" ")}>
       {children}

@@ -24,6 +24,15 @@ describe("the panel draws what a key stores at a bounded cost", () => {
   });
 });
 
+describe("forms that the script sends", () => {
+  it("are posts, so that a submit without the script puts nothing in the URL", async () => {
+    const page = await (await admin(h, "owner@example.com", "GET", "/apps/alpha")).text();
+    const forms = page.match(/<form [^>]*data-api=[^>]*>/g) ?? [];
+    expect(forms.length).toBeGreaterThan(0);
+    for (const f of forms) expect(f).toContain('method="post"');
+  });
+});
+
 describe("names and labels lose control and direction characters", () => {
   it("stores an app's name without them, and the confirmation that names it can't be reversed", async () => {
     const res = await admin(h, "owner@example.com", "POST", "/api/apps", { json: { id: "spoof", name: "Pay\u202ests\u0007nem", prefix: "sp" } });
