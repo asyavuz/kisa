@@ -4,8 +4,10 @@ import type { Config } from "../env";
 import { parseShortPath } from "../lib/paths";
 import { classifyBrowser, classifyDevice, countryCode, referrerDomain } from "../lib/ua";
 
+// HTTPS only, remembered for a year by browsers (each host alone: its siblings in the zone are not Kısa's).
 const BASE_HEADERS = {
   "cache-control": "private, no-store",
+  "strict-transport-security": "max-age=31536000",
   "x-robots-tag": "noindex",
   "x-content-type-options": "nosniff",
 };
