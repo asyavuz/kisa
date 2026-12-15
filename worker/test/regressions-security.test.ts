@@ -3,9 +3,12 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { removeIdentity, type Session } from "../src/core/admin";
+import { deleteLink } from "../src/core/links";
+import type { LinkRow } from "../src/core/types";
 import { readConfig, type Bindings } from "../src/env";
 import { referrerDomain } from "../src/lib/ua";
-import { admin, ADMIN, API, AUD, call, claims, harness, IDP, resetDb, seed, SHORT, signJwt, type Harness, type Seed } from "./helpers";
+import { addOwner, admin, ADMIN, API, AUD, body, call, claims, harness, IDP, resetDb, seed, SHORT, signJwt, T0, type Harness, type Seed } from "./helpers";
 
 let h: Harness;
 let s: Seed;
@@ -133,5 +136,30 @@ describe("ctx.access on every request", () => {
     expect((await admin(h, "owner@example.com", "GET", "/admins")).status).toBe(403);
     h.identity = { idp: { id: IDP }, email: "Owner@Example.com" };
     expect((await admin(h, "owner@example.com", "GET", "/admins")).status).toBe(200);
+  });
+});
+
+describe("an owner who lost the email they signed in with", () => {
+  it("can't finish removing another owner's email, so two owners can't lock each other out", async () => {
+    // Owner A signs in with a@ and also holds old@, which no longer works; owner B signs in with b@.
+    const a = await addOwner("a@example.com", "adm_ownera000000");
+    await env.DB.prepare("INSERT INTO admin_identities (email, admin_id, added_at) VALUES ('old@example.com', 'adm_ownera000000', ?)").bind(T0).run();
+    const b: Session = await addOwner("b@example.com", "adm_ownerb000000");
+    // A removes b@ first; B's request, already signed in, then tries to remove a@.
+    await removeIdentity(h.db(), a, "b@example.com", T0);
+    await expect(removeIdentity(h.db(), b, "a@example.com", T0)).rejects.toMatchObject({ code: "unauthorized" });
+    const left = await env.DB.prepare("SELECT email FROM admin_identities WHERE admin_id = 'adm_ownera000000' ORDER BY email").all<{ email: string }>();
+    expect(left.results.map((r) => r.email)).toEqual(["a@example.com", "old@example.com"]);
+  });
+
+  it("can't change links either", async () => {
+    const created = await call(h, "POST", `https://${API}/v1/links`, { headers: { authorization: `Bearer ${s.keyA}` }, json: { url: "https://example.com/x" } });
+    const { id } = await body<{ id: string }>(created);
+    const row = await env.DB.prepare("SELECT * FROM links WHERE id = ?").bind(id).first<LinkRow>();
+    // The owner's request signed in with owner@; another owner moved that email away meanwhile.
+    await env.DB.prepare("UPDATE admin_identities SET email = 'second@example.com' WHERE email = ?").bind(s.owner.email).run();
+    const outcome = await deleteLink(h.db(), s.owner.actor, row!, T0);
+    expect(outcome).toEqual({ kind: "error", code: "unauthorized" });
+    expect(await env.DB.prepare("SELECT 1 AS one FROM links WHERE id = ?").bind(id).first()).not.toBeNull();
   });
 });

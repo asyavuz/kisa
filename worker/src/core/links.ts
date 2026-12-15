@@ -66,8 +66,12 @@ export async function guardFailure(db: Db, actor: Actor): Promise<ErrorCode | nu
     if (r.suspended_at !== null) return "app_suspended";
     return null;
   }
-  const r = await db.first<{ disabled_at: number | null }>("SELECT disabled_at FROM admins WHERE id = ?", actor.adminId);
-  return r?.disabled_at === null ? null : "unauthorized";
+  const r = await db.first<{ disabled_at: number | null; holds: number }>(
+    "SELECT disabled_at, EXISTS (SELECT 1 FROM admin_identities WHERE admin_id = admins.id AND email = ?) AS holds FROM admins WHERE id = ?",
+    actor.email,
+    actor.adminId,
+  );
+  return r?.disabled_at === null && r.holds === 1 ? null : "unauthorized";
 }
 
 function sameLink(row: LinkRow, input: CreateInput): boolean {
