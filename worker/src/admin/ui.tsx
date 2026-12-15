@@ -3,6 +3,7 @@
 // never as links (docs/decisions.md §8).
 
 import type { Child, FC, PropsWithChildren } from "hono/jsx";
+import { withoutControls } from "../lib/text";
 import { Icon, type IconName } from "./icons";
 
 export function when(ms: number | null): string {
@@ -340,7 +341,8 @@ export const DialogForm: FC<
 
 /** The attributes that make a form ask before it acts, in the confirmation dialog. */
 export function confirmWith(title: string, text: string, action: string): Record<string, string> {
-  return { "data-confirm-title": title, "data-confirm": text, "data-confirm-action": action };
+  // Without control or direction characters, which a name in the sentence could carry: the words must read as the button acts.
+  return { "data-confirm-title": withoutControls(title), "data-confirm": withoutControls(text), "data-confirm-action": action };
 }
 
 /** A button that acts at once through the API, after asking when `confirm` is given. `class` is the button's, such as small. */

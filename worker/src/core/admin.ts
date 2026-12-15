@@ -4,6 +4,7 @@ import { newAdminId } from "../lib/encoding";
 import { generateKey } from "../lib/keys";
 import { APP_ID_RE, PREFIX_RE, RESERVED } from "../lib/paths";
 import { ApiError } from "../lib/problem";
+import { withoutControls } from "../lib/text";
 import { formatAllowEntry, parseAllowEntry } from "../lib/urls";
 import { AUDIT_INSERT } from "./audit";
 import type { Db } from "./db";
@@ -132,7 +133,7 @@ export async function createApp(db: Db, s: Session, input: { id: string; name: s
   if (!APP_ID_RE.test(input.id)) throw new ApiError("invalid_request", "The app ID must be 1 to 32 characters from a-z, 0-9 and -, starting with a letter or digit");
   if (!PREFIX_RE.test(input.prefix)) throw new ApiError("invalid_request", "The prefix must be 1 to 4 characters from a-z and 0-9");
   if ((RESERVED as readonly string[]).includes(input.prefix)) throw new ApiError("invalid_request", "That prefix is reserved");
-  const name = input.name.trim();
+  const name = withoutControls(input.name).trim();
   if (name.length < 1 || name.length > 80) throw new ApiError("invalid_request", "The name must be 1 to 80 characters");
   const taken = await db.first<{ id: string }>(
     "SELECT id FROM apps WHERE id = ? UNION ALL SELECT path FROM paths WHERE path = ?",
@@ -172,7 +173,7 @@ type AppChanges = { name?: string; analytics?: boolean; suspended?: boolean };
 
 /** An app after the changes, and the audit actions they make. */
 function nextApp(app: AppRow, changes: AppChanges, now: number): { name: string; analytics: number; suspendedAt: number | null; actions: string[] } {
-  const name = changes.name?.trim() ?? app.name;
+  const name = changes.name === undefined ? app.name : withoutControls(changes.name).trim();
   if (name.length < 1 || name.length > 80) throw new ApiError("invalid_request", "The name must be 1 to 80 characters");
   let analytics = app.analytics;
   if (changes.analytics !== undefined) analytics = changes.analytics ? 1 : 0;
@@ -224,11 +225,16 @@ export function parseHosts(raw: unknown, ownHosts: Set<string>): string[] {
   return out;
 }
 
+/** A key's label as stored: without control or direction characters, trimmed, at most 80 characters, or null. */
+function cleanKeyLabel(label: string | null): string | null {
+  return label === null ? null : withoutControls(label).trim().slice(0, 80) || null;
+}
+
 /** A new key for an app. `replaces`: the key it rotates, recorded in the same batch. */
 export async function createKey(db: Db, s: Session, appId: string, label: string | null, hosts: string[], now: number, replaces?: string): Promise<{ id: string; key: string }> {
   const app = await db.first<AppRow>("SELECT * FROM apps WHERE id = ?", appId);
   if (!app) throw new ApiError("not_found");
-  const cleanLabel = label?.trim().slice(0, 80) || null;
+  const cleanLabel = cleanKeyLabel(label);
   const k = await generateKey();
   const g = guard(s.actor);
   const created: Fragment = { sql: "EXISTS (SELECT 1 FROM api_keys WHERE id = ?)", params: [k.id] };
@@ -285,7 +291,7 @@ export async function revokeKey(db: Db, s: Session, id: string, now: number): Pr
 
 export async function updateKey(db: Db, s: Session, id: string, changes: { label?: string | null; hosts?: string[] }, now: number): Promise<void> {
   const key = await loadKey(db, id);
-  const label = changes.label === undefined ? key.label : changes.label?.trim().slice(0, 80) || null;
+  const label = changes.label === undefined ? key.label : cleanKeyLabel(changes.label);
   const hosts = changes.hosts === undefined ? key.allowed_hosts : JSON.stringify(changes.hosts);
   // Nothing to change, nothing to log: as for apps and links.
   if (label === key.label && hosts === key.allowed_hosts) return;
@@ -327,7 +333,7 @@ const ACTOR_IS_OWNER = "EXISTS (SELECT 1 FROM admins WHERE id = ? AND role = 'ow
 
 export async function addAdmin(db: Db, s: Session, input: { name: string; role: Role; emails: string[] }, now: number): Promise<string> {
   requireOwner(s);
-  const name = input.name.trim();
+  const name = withoutControls(input.name).trim();
   if (name.length < 1 || name.length > 80) throw new ApiError("invalid_request", "The name must be 1 to 80 characters");
   if (input.role !== "owner" && input.role !== "admin") throw new ApiError("invalid_request", "The role must be owner or admin");
   const emails = [...new Set(input.emails.map(cleanEmail))];
@@ -370,7 +376,7 @@ interface AdminStep {
 }
 
 function renameStep(db: Db, s: Session, target: AdminRow, raw: string | undefined): AdminStep | null {
-  const name = raw?.trim();
+  const name = raw === undefined ? undefined : withoutControls(raw).trim();
   if (name === undefined || name === target.name) return null;
   if (name.length < 1 || name.length > 80) throw new ApiError("invalid_request", "The name must be 1 to 80 characters");
   return {
