@@ -596,7 +596,10 @@ export const JS = String.raw`"use strict";
       for (var i = 0; i < el.options.length; i++) if (el.options[i].defaultSelected) initial = i;
       return el.selectedIndex !== initial;
     }
-    return el.value !== el.defaultValue;
+    // A one-line input drops line breaks from its value but not from its default: a note made with
+    // line breaks through the API must not count as changed when the person didn't touch it.
+    var initialValue = el.tagName === "INPUT" ? el.defaultValue.replace(/[\r\n]/g, "") : el.defaultValue;
+    return el.value !== initialValue;
   }
 
   // The notice of what was just done ("Key revoked."). The box shows first, then its words,
@@ -681,7 +684,13 @@ export const JS = String.raw`"use strict";
     if (copy) copy.dataset.copy = data.secret;
     byId("secret-done").href = next;
     d.addEventListener("cancel", function (ev) { ev.preventDefault(); });
-    d.addEventListener("close", function () { window.location.assign(next); }, { once: true });
+    // The secret leaves the page as the dialog closes, so that a page kept for Back doesn't hold it.
+    function forget() {
+      byId("secret-value").textContent = "";
+      if (copy) copy.dataset.copy = "";
+    }
+    window.addEventListener("pagehide", forget, { once: true });
+    d.addEventListener("close", function () { forget(); window.location.assign(next); }, { once: true });
     d.showModal();
   }
 
