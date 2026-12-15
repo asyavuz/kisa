@@ -99,6 +99,7 @@ flowchart LR
 | `docs/` | The design (`decisions.md`), its review log, the panel's screenshots and the README's pictures |
 | `wrangler.jsonc`, `package.json` | What the Deploy to Cloudflare button deploys, and its `npm run deploy` |
 | `.github/workflows/ci.yml` | Lint, type-checking and tests, and the clients against `wrangler dev` |
+| `SECURITY.md` | How to report a vulnerability |
 
 ## Install
 
@@ -613,6 +614,36 @@ the owner's agreement. The waivers so far:
 - **S301** (`noqa`) in `clients/python/tests/test_models.py`: the test
   unpickles a `KisaError` it pickled itself, to check that errors survive
   pickling.
+
+## Disclaimer
+
+Kısa is provided **"as is", without warranty of any kind**, express or
+implied, including the warranties of merchantability, fitness for a
+particular purpose and non-infringement. In no event are its authors or
+copyright holders liable for any claim, damages or other liability arising
+from the software or from its use. Sections 7 and 8 of the
+[Apache License](LICENSE) are the binding terms; this section doesn't change
+them.
+
+- **Whoever deploys it answers for it.** Each installation runs on its
+  operator's own Cloudflare account. The operator is responsible for its
+  configuration and security, for the links it serves and where they lead,
+  for keeping it within the law where it is used (including data-protection
+  law, if visit counts are on), and for any charges from Cloudflare.
+- **No service and no support.** There is no hosted Kısa. The authors don't
+  run, monitor or support anyone's installation, and issues and pull requests
+  may go unanswered.
+- **No guarantee of security or availability.** The code has been reviewed
+  and tested (see [docs/](docs/)), but no review finds everything, and links
+  stop working when the Free plan's daily limits run out (see
+  [Limits and plans](#limits-and-plans)). Don't rely on Kısa where an outage
+  or a mistake could cause harm.
+- **Not affiliated with Cloudflare.** Kısa is an independent project, not
+  made, endorsed or supported by Cloudflare, Inc. Cloudflare, Workers and the
+  other product names here are trademarks of their owners, used only to say
+  what Kısa runs on.
+
+To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Licence
 

@@ -12,15 +12,15 @@ for your own apps, on your own domain. It follows
 
 ## Installation
 
-The client isn't on PyPI. Install it from this repository, pinned to a tag or
-commit (replace `<repository>` and `<ref>` with your own):
+The client isn't on PyPI, and a package of that name there is someone else's.
+Install it from this repository, pinned to a tag or commit (replace `<ref>`):
 
 ```sh
 # uv
-uv add "kisa-client @ git+https://github.com/<repository>.git@<ref>#subdirectory=clients/python"
+uv add "kisa-client @ git+https://github.com/asyavuz/kisa.git@<ref>#subdirectory=clients/python"
 
 # pip
-pip install "kisa-client @ git+https://github.com/<repository>.git@<ref>#subdirectory=clients/python"
+pip install "kisa-client @ git+https://github.com/asyavuz/kisa.git@<ref>#subdirectory=clients/python"
 ```
 
 From a local checkout, `uv add ./clients/python` or
@@ -254,4 +254,5 @@ seeded by `worker/scripts/dev-seed.mjs`.
 
 ## Licence
 
-Apache License, Version 2.0. See [LICENSE](../../LICENSE).
+Apache License, Version 2.0. See [LICENSE](../../LICENSE). Provided "as is",
+without warranty of any kind: see the [disclaimer](../../README.md#disclaimer).
