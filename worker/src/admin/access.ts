@@ -140,13 +140,19 @@ function checkClaims(claims: Record<string, unknown>, access: NonNullable<Config
   return { ok: true, email, exp: claims.exp };
 }
 
-/** The identity provider, from ctx.access, cached per token until it expires. */
-async function identityProvider(token: string, exp: number, ctx: object): Promise<{ ok: true; idpId: string } | Refused> {
+/**
+ * The identity provider, from ctx.access. ctx.access must be there on every request, for this
+ * Access application, and must not name another person than the token: a token alone, replayed
+ * on a path that Access doesn't cover, gets nowhere. Only the provider is cached, per token until
+ * it expires.
+ */
+async function identityProvider(token: string, claims: { email: string; exp: number }, aud: string, ctx: object): Promise<{ ok: true; idpId: string } | Refused> {
+  const ctxAccess = (ctx as { access?: CloudflareAccessContext }).access;
+  if (!ctxAccess) return refuse("Access identity is not available to the Worker");
+  if (ctxAccess.aud !== aud) return refuse("Access identity is for another application");
   const tokenHash = await sha256Hex(token);
   const cached = idpCache.get(tokenHash);
   if (cached) return { ok: true, idpId: cached.idpId };
-  const ctxAccess = (ctx as { access?: CloudflareAccessContext }).access;
-  if (!ctxAccess) return refuse("Access identity is not available to the Worker");
   let identity: CloudflareAccessIdentity | undefined;
   try {
     identity = await ctxAccess.getIdentity();
@@ -155,8 +161,10 @@ async function identityProvider(token: string, exp: number, ctx: object): Promis
   }
   const idpId = identity?.idp?.id;
   if (!idpId) return refuse("no identity provider");
+  // Some providers give no email here; when one is given, it must be the token's.
+  if (typeof identity?.email === "string" && asciiLower(identity.email) !== claims.email) return refuse("Access identity is not the token's");
   if (idpCache.size >= IDP_CACHE_MAX) idpCache.clear();
-  idpCache.set(tokenHash, { idpId, exp });
+  idpCache.set(tokenHash, { idpId, exp: claims.exp });
   return { ok: true, idpId };
 }
 
@@ -175,7 +183,7 @@ export async function verifyAccess(request: Request, cfg: Config, deps: Deps, ct
   if (badSignature) return badSignature;
   const claims = checkClaims(parsed.token.claims, access, Math.floor(deps.now() / 1000));
   if (!claims.ok) return claims;
-  const idp = await identityProvider(raw, claims.exp, ctx);
+  const idp = await identityProvider(raw, claims, access.aud, ctx);
   if (!idp.ok) return idp;
   if (!access.idps.includes(idp.idpId)) return refuse("identity provider not allowed");
   return { ok: true, identity: { email: claims.email, idpId: idp.idpId } };
