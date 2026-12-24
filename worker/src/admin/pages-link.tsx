@@ -2,7 +2,7 @@
 // it through dialogs.
 
 import type { FC } from "hono/jsx";
-import type { AppRow, LinkRow } from "../core/types";
+import type { AppRow, AppWithIcon, LinkRow } from "../core/types";
 import { linkView } from "../core/view";
 import { StatsView, type VisitStats } from "./charts";
 import { Icon } from "./icons";
@@ -119,7 +119,7 @@ const EditLinkDialog: FC<{ link: LinkRow }> = ({ link }) => {
   );
 };
 
-export const LinkPage: FC<{ link: LinkRow; app: AppRow; shortHost: string; stats: VisitStats | null; statsError: string | null; inApp: boolean; now?: number; names?: Names }> = ({
+export const LinkPage: FC<{ link: LinkRow; app: AppWithIcon; shortHost: string; stats: VisitStats | null; statsError: string | null; inApp: boolean; now?: number; names?: Names }> = ({
   link,
   app,
   shortHost,
@@ -139,7 +139,7 @@ export const LinkPage: FC<{ link: LinkRow; app: AppRow; shortHost: string; stats
           { href: "/", label: "Apps" },
           { href: `/apps/${app.id}`, label: app.name },
         ]}
-        lead={<Emblem id={app.id} large />}
+        lead={<Emblem app={app} large />}
         plainTitle
         title={
           sealed ? (

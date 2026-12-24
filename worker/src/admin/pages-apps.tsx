@@ -3,7 +3,7 @@
 
 import type { Child, FC } from "hono/jsx";
 import type { MobileAppRow } from "../core/mobile";
-import type { AppRow, LinkRow } from "../core/types";
+import type { AppRow, AppWithIcon, LinkRow } from "../core/types";
 import { linkView } from "../core/view";
 import { StatsView, type VisitStats } from "./charts";
 import { Icon } from "./icons";
@@ -33,13 +33,13 @@ import {
   withQuery,
 } from "./ui";
 
-export type AppSummary = AppRow & { links: number; keys: number };
+export type AppSummary = AppWithIcon & { links: number; keys: number };
 
 // --- All the apps ------------------------------------------------------------
 
 const AppCard: FC<{ a: AppSummary }> = ({ a }) => (
   <li class="app-card">
-    <Emblem id={a.id} />
+    <Emblem app={a} />
     <div class="app-card-text">
       <h2>
         <a href={`/apps/${a.id}`}>{a.name}</a>
@@ -148,7 +148,7 @@ const AppHead: FC<{ app: AppSummary; tab: AppTab; shortHost: string; actions?: C
   <>
     <PageHead
       crumbs={[{ href: "/", label: "Apps" }]}
-      lead={<Emblem id={app.id} large />}
+      lead={<Emblem app={app} large />}
       title={app.name}
       meta={
         <>
@@ -628,6 +628,29 @@ export const AppStatsPage: FC<{ app: AppSummary; stats: VisitStats | null; error
 
 // --- Settings ----------------------------------------------------------------
 
+const IconCard: FC<{ app: AppWithIcon }> = ({ app }) => (
+  <Card id="icon" title="Icon">
+    <div class="card-body stack">
+      <form class="stack" method="post" data-api={`/api/apps/${app.id}/icon`} data-method="PUT" data-done="Icon saved.">
+        <Field id="app-icon" label={app.icon ? "Choose another picture" : "Choose a picture"} hint="PNG, JPEG or WebP. The middle square is used. Only administrators see it, in this panel.">
+          <input type="file" id="app-icon" name="icon" accept="image/png,image/jpeg,image/webp" required aria-describedby="app-icon-hint" />
+        </Field>
+        <div class="actions">
+          <button type="submit" class="btn primary">
+            Save icon
+          </button>
+          <Result />
+        </div>
+      </form>
+      {app.icon && (
+        <ActButton api={`/api/apps/${app.id}/icon`} method="DELETE" done="Icon removed.">
+          Use the drawn emblem instead
+        </ActButton>
+      )}
+    </div>
+  </Card>
+);
+
 const SuspendCard: FC<{ app: AppRow }> = ({ app }) => {
   const suspended = app.suspended_at !== null;
   return (
@@ -691,6 +714,7 @@ export const AppSettingsPage: FC<{ app: AppSummary; mobile: MobileAppRow[]; shor
           </div>
         </form>
       </Card>
+      <IconCard app={app} />
       <MobileAppsCard app={app} rows={mobile} />
       <SuspendCard app={app} />
     </div>
