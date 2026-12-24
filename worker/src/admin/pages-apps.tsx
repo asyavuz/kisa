@@ -80,7 +80,7 @@ const NewAppDialog: FC = () => (
         <input id="new-app-name" name="name" required maxlength={80} autocomplete="off" autofocus />
       </Field>
       <Field id="new-app-id" label="App ID" hint="Lower-case letters, digits and hyphens. It can't be changed later.">
-        <input id="new-app-id" name="id" required pattern="[a-z0-9][a-z0-9-]{0,31}" class="lit" autocomplete="off" spellcheck={false} aria-describedby="new-app-id-hint" />
+        <input id="new-app-id" name="id" required pattern="[a-z0-9][a-z0-9\-]{0,31}" class="lit" autocomplete="off" spellcheck={false} aria-describedby="new-app-id-hint" />
       </Field>
       <Field id="new-app-prefix" label="Prefix for chosen slugs" hint="1 to 4 lower-case letters or digits, as in /p/summer. It can't be changed, and it is never reused.">
         <input id="new-app-prefix" name="prefix" required pattern="[a-z0-9]{1,4}" class="lit narrow" autocomplete="off" spellcheck={false} aria-describedby="new-app-prefix-hint" />
@@ -273,7 +273,7 @@ const NewLinkDialog: FC<{ app: AppRow; shortHost: string }> = ({ app, shortHost 
         <input id="new-link-android" name="android_url" class="lit" inputmode="url" autocomplete="off" spellcheck={false} aria-describedby="new-link-android-hint" />
       </Field>
       <Field id="new-link-slug" label="Slug" hint={`Optional. Letters, digits and hyphens; leave it empty for a generated one. A chosen slug goes under /${app.prefix}/.`}>
-        <input id="new-link-slug" name="slug" pattern="[A-Za-z0-9-]{1,64}" class="lit" autocomplete="off" spellcheck={false} aria-describedby="new-link-slug-hint" />
+        <input id="new-link-slug" name="slug" pattern="[A-Za-z0-9\-]{1,64}" class="lit" autocomplete="off" spellcheck={false} aria-describedby="new-link-slug-hint" />
       </Field>
       <Check id="new-link-root" label="Put it at the root" hint={`${shortHost}/slug instead of ${shortHost}/${app.prefix}/slug. Needs a slug.`}>
         <input type="checkbox" id="new-link-root" name="root" aria-describedby="new-link-root-hint" />
