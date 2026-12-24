@@ -952,7 +952,9 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 
 - **Apps:** create (ID, name, prefix, analytics), rename, switch analytics,
   suspend.
-- **Mobile apps**, on an app's settings page: add, edit, remove (section 2).
+- **Mobile apps**, on an app's settings page: add, edit, remove (section 2). The
+  visits of an app that has one, and of each link that opens in one, say that
+  those opens aren't counted.
 - **Keys:**
   - create (the key is shown once);
   - **rotate**: a new key with the same app, label and hosts; the old one stays

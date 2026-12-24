@@ -119,12 +119,13 @@ const EditLinkDialog: FC<{ link: LinkRow }> = ({ link }) => {
   );
 };
 
-export const LinkPage: FC<{ link: LinkRow; app: AppRow; shortHost: string; stats: VisitStats | null; statsError: string | null; now?: number; names?: Names }> = ({
+export const LinkPage: FC<{ link: LinkRow; app: AppRow; shortHost: string; stats: VisitStats | null; statsError: string | null; inApp: boolean; now?: number; names?: Names }> = ({
   link,
   app,
   shortHost,
   stats,
   statsError,
+  inApp,
   now = Date.now(),
   names = NO_NAMES,
 }) => {
@@ -199,7 +200,7 @@ export const LinkPage: FC<{ link: LinkRow; app: AppRow; shortHost: string; stats
             })}
           </Card>
           {app.analytics ? (
-            <StatsView stats={stats} error={statsError} />
+            <StatsView stats={stats} error={statsError} inApp={inApp} />
           ) : (
             <Card>
               <Empty icon="chart" title="Visits aren't recorded">

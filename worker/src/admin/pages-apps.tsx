@@ -607,11 +607,11 @@ export const AppKeysPage: FC<{ app: AppSummary; keys: KeyListRow[]; shortHost: s
 
 // --- Visits ------------------------------------------------------------------
 
-export const AppStatsPage: FC<{ app: AppSummary; stats: VisitStats | null; error: string | null; shortHost: string }> = ({ app, stats, error, shortHost }) => (
+export const AppStatsPage: FC<{ app: AppSummary; stats: VisitStats | null; error: string | null; inApp: boolean; shortHost: string }> = ({ app, stats, error, inApp, shortHost }) => (
   <>
     <AppHead app={app} tab="visits" shortHost={shortHost} />
     {app.analytics ? (
-      <StatsView stats={stats} error={error} />
+      <StatsView stats={stats} error={error} inApp={inApp} />
     ) : (
       <Card>
         <Empty icon="chart" title="Visits aren't recorded">

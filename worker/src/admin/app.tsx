@@ -27,7 +27,7 @@ import {
 import { Db, DbUnavailable } from "../core/db";
 import { createLink, deleteLink, restoreLink, updateLink, type CreateInput, type LinkChanges } from "../core/links";
 import { listLinks } from "../core/list";
-import { addMobileApp, listMobileApps, removeMobileApp, updateMobileApp } from "../core/mobile";
+import { addMobileApp, listMobileApps, opensInApp, removeMobileApp, updateMobileApp } from "../core/mobile";
 import { parseRange, queryCountries, queryStats } from "../core/stats";
 import type { AppRow, LinkKind, LinkRow } from "../core/types";
 import { readLimited } from "../lib/body";
@@ -361,7 +361,8 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
   admin.get("/apps/:id/stats", async (c) => {
     const app = await loadAppSummary(c, c.req.param("id"));
     const { stats, error } = app.analytics ? await statsFor(c, app, null) : { stats: null, error: "Analytics are off for this app." };
-    return page(c, 200, `${app.name}: visits`, <AppStatsPage app={app} stats={stats} error={error} shortHost={c.get("cfg").shortHost} />, c.get("session"));
+    const inApp = (await listMobileApps(c.get("db"), app.id)).length > 0;
+    return page(c, 200, `${app.name}: visits`, <AppStatsPage app={app} stats={stats} error={error} inApp={inApp} shortHost={c.get("cfg").shortHost} />, c.get("session"));
   });
 
   admin.get("/links/:id", async (c) => {
@@ -369,7 +370,8 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     const app = await loadApp(c, link.app_id);
     const { stats, error } = app.analytics ? await statsFor(c, app, link.id) : { stats: null, error: null };
     const names = await actorNames(c, [link.created_by, link.updated_by]);
-    return page(c, 200, `Link ${link.id}`, <LinkPage link={link} app={app} shortHost={c.get("cfg").shortHost} stats={stats} statsError={error} now={c.get("now")} names={names} />, c.get("session"));
+    const inApp = app.analytics === 1 && opensInApp(link, await listMobileApps(c.get("db"), app.id));
+    return page(c, 200, `Link ${link.id}`, <LinkPage link={link} app={app} shortHost={c.get("cfg").shortHost} stats={stats} statsError={error} inApp={inApp} now={c.get("now")} names={names} />, c.get("session"));
   });
 
   admin.get("/admins", async (c) => {

@@ -146,7 +146,7 @@ export const MobileAppsCard: FC<{ app: AppRow; rows: MobileAppRow[] }> = ({ app,
     <div class="card-body stack">
       <p>
         A phone that has one of these apps opens matching links in it, not in the browser. This works for chosen slugs under <span class="lit">/{app.prefix}/</span>, not for generated or root ones. Links opened
-        this way aren't counted as visits, and expired ones open too.
+        this way aren't counted as visits, and expired or deleted ones open too.
       </p>
       {rows.length > 0 && (
         <ul class="mobile-apps">

@@ -2,13 +2,14 @@
 // ("Statement patterns"): each write is one guarded batch, whose audit row follows changes().
 
 import { newMobileId } from "../lib/encoding";
-import { MAX_FINGERPRINTS, MAX_PATTERN_LENGTH, MAX_PATTERNS, parseFingerprints, parseIdentifier, parsePatterns, type Platform } from "../lib/mobile";
+import { MAX_FINGERPRINTS, MAX_PATTERN_LENGTH, MAX_PATTERNS, matchesPattern, parseFingerprints, parseIdentifier, parsePatterns, type Platform } from "../lib/mobile";
+import { slugOf } from "../lib/paths";
 import { ApiError } from "../lib/problem";
 import { checkDestination } from "../lib/urls";
 import { auditIf, type Session } from "./admin";
 import type { Db } from "./db";
 import { guardFailure } from "./links";
-import { guard, type Fragment } from "./types";
+import { guard, type Fragment, type LinkRow } from "./types";
 
 export const MAX_MOBILE_APPS = 20;
 
@@ -87,6 +88,13 @@ function detailOf(row: Fields & Pick<MobileAppRow, "app_id" | "platform">): Reco
 
 export function listMobileApps(db: Db, appId: string): Promise<MobileAppRow[]> {
   return db.all<MobileAppRow>("SELECT * FROM mobile_apps WHERE app_id = ? ORDER BY created_at, id", appId);
+}
+
+/** Whether a phone with one of these apps opens a link in it, without asking Kısa: a chosen slug that one of their patterns has. */
+export function opensInApp(link: Pick<LinkRow, "kind" | "path">, apps: Pick<MobileAppRow, "patterns">[]): boolean {
+  if (link.kind !== "chosen") return false;
+  const slug = slugOf(link.path);
+  return apps.some((a) => (JSON.parse(a.patterns) as string[]).some((p) => matchesPattern(p, slug)));
 }
 
 /** Whether another entry has the identifier: a phone reads one declaration of an app per site. */

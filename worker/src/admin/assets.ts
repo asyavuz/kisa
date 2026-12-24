@@ -411,7 +411,7 @@ details.raw > code { display: block; margin-top: .375rem; padding: .5rem .75rem;
 /* One link */
 .link-grid { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; gap: 1.5rem; }
 .link-main { display: grid; gap: 1.5rem; min-width: 0; }
-.link-grid .card, .visits .card, .settings .card { margin: 0; }
+.link-grid .card, .visits .card, .visits .note, .settings .card { margin: 0; }
 .link-aside .facts { grid-template-columns: minmax(0, 1fr); gap: .125rem; }
 .link-aside .facts dt { margin-top: .75rem; }
 .link-aside .facts div:first-child dt { margin-top: 0; }
