@@ -80,7 +80,7 @@ const DeviceField: FC<{ link: LinkRow; device: (typeof DEVICES)[number] }> = ({ 
   return (
     <>
       <Field id={id} label={`${device.name} URL`} hint={hidden ? "Sealed: leave it empty to keep the current one." : `Optional. Where ${device.name} visitors go instead, such as an app store.`}>
-        <input id={id} name={`${device.key}_url`} value={hidden ? "" : (url ?? "")} class="lit" inputmode="url" autocomplete="off" spellcheck={false} data-nullable={!hidden} aria-describedby={`${id}-hint`} />
+        <input id={id} name={`${device.key}_url`} value={hidden ? "" : (url ?? "")} class="lit" inputmode="url" autocomplete="off" spellcheck={false} data-nullable={hidden ? undefined : true} aria-describedby={`${id}-hint`} />
       </Field>
       {hidden && (
         <Check id={`${id}-clear`} label={`Remove the current ${device.name} URL`}>

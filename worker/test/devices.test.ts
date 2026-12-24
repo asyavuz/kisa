@@ -354,6 +354,19 @@ describe("device destinations in the panel", () => {
   });
 });
 
+describe("a sealed link's form", () => {
+  it("offers to remove a hidden destination, and never takes an empty field for that", async () => {
+    const { id } = await make({ url: WEB, ios_url: IOS, slug: "r4nd0m".repeat(5), sealed: true });
+    const page = await (await admin(h, OWNER, "GET", `/links/${id}`)).text();
+    const field = (name: string) => (page.match(/<input[^>]*>/g) ?? []).find((i) => i.includes(`name="${name}"`)) ?? "";
+    expect(field("ios_url")).toContain('value=""');
+    expect(field("ios_url")).not.toContain("data-nullable");
+    expect(field("clear_ios")).toContain('type="checkbox"');
+    expect(field("android_url")).toContain("data-nullable");
+    expect(field("clear_android")).toBe("");
+  });
+});
+
 describe("leak sweep", () => {
   it("never shows a key or a sealed link's slug and destinations after the create", async () => {
     const slug = "q".repeat(20) + "sealed7";
