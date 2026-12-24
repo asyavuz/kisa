@@ -1,5 +1,6 @@
 // The admin panel on ADMIN_HOST. See docs/decisions.md §8.
 
+import { loadIcon, MAX_ICON_BYTES, parseIcon, removeIcon, setIcon } from "../core/icons";
 import { Hono, type Context } from "hono";
 import { defineMiddleware } from "hono/handler";
 import type { Child } from "hono/jsx";
@@ -29,7 +30,7 @@ import { createLink, deleteLink, restoreLink, updateLink, type CreateInput, type
 import { listLinks } from "../core/list";
 import { addMobileApp, listMobileApps, opensInApp, removeMobileApp, updateMobileApp } from "../core/mobile";
 import { parseRange, queryCountries, queryStats } from "../core/stats";
-import type { AppRow, LinkKind, LinkRow } from "../core/types";
+import type { AppRow, AppWithIcon, LinkKind, LinkRow } from "../core/types";
 import { readLimited } from "../lib/body";
 import { isPlatform } from "../lib/mobile";
 import { normaliseSlug, SEALED_MIN_SLUG } from "../lib/paths";
@@ -113,10 +114,10 @@ export function isolation(req: Request, url: URL): "ok" | "home" | "deny" {
   return "deny";
 }
 
-async function readJson(c: C): Promise<Record<string, unknown>> {
+async function readJson(c: C, max = 64 * 1024): Promise<Record<string, unknown>> {
   const type = (c.req.header("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") throw new ApiError("unsupported_media_type");
-  const buf = await readLimited(c.req.raw, 64 * 1024);
+  const buf = await readLimited(c.req.raw, max);
   let v: unknown;
   try {
     v = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(buf));
@@ -167,8 +168,8 @@ function deviceChange(raw: unknown, clear: unknown, sealed: boolean, what: strin
 const IOS_URL = "The iPhone URL";
 const ANDROID_URL = "The Android URL";
 
-async function loadApp(c: C, id: string): Promise<AppRow> {
-  const app = await c.get("db").first<AppRow>("SELECT * FROM apps WHERE id = ?", id);
+async function loadApp(c: C, id: string): Promise<AppWithIcon> {
+  const app = await c.get("db").first<AppWithIcon>("SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon FROM apps a WHERE a.id = ?", id);
   if (!app) throw new ApiError("not_found");
   return app;
 }
@@ -176,7 +177,8 @@ async function loadApp(c: C, id: string): Promise<AppRow> {
 /** An app with the number of its links and of its keys in use, for the head of its pages. */
 async function loadAppSummary(c: C, id: string): Promise<AppSummary> {
   const app = await c.get("db").first<AppSummary>(
-    `SELECT a.*, (SELECT COUNT(*) FROM links l WHERE l.app_id = a.id) AS links,
+    `SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon,
+              (SELECT COUNT(*) FROM links l WHERE l.app_id = a.id) AS links,
             (SELECT COUNT(*) FROM api_keys k WHERE k.app_id = a.id AND k.revoked_at IS NULL) AS keys
        FROM apps a WHERE a.id = ?`,
     id,
@@ -294,10 +296,18 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
   // Each file's name changes with its content, so the browser may keep it.
   admin.get("/assets/:name", (c) => asset(c.req.param("name")) ?? c.text("Not found", 404));
 
+  // An app's own icon: its address changes with the picture, so the browser may keep it.
+  admin.get("/apps/:id/icon/:tag", async (c) => {
+    const png = await loadIcon(c.get("db"), c.req.param("id"), c.req.param("tag"));
+    if (!png) return c.text("Not found", 404);
+    return new Response(png, { headers: { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" } });
+  });
+
   // --- Pages ----------------------------------------------------------------
   admin.get("/", async (c) => {
     const apps = await c.get("db").all<AppSummary>(
-      `SELECT a.*, (SELECT COUNT(*) FROM links l WHERE l.app_id = a.id) AS links,
+      `SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon,
+              (SELECT COUNT(*) FROM links l WHERE l.app_id = a.id) AS links,
               (SELECT COUNT(*) FROM api_keys k WHERE k.app_id = a.id AND k.revoked_at IS NULL) AS keys
          FROM apps a ORDER BY a.name`,
     );
@@ -432,6 +442,18 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     if (analytics !== undefined) changes.analytics = analytics;
     if (suspended !== undefined) changes.suspended = suspended;
     await updateApp(c.get("db"), c.get("session"), c.req.param("id"), changes, c.get("now"));
+    return c.json({ ok: true });
+  });
+
+  admin.put("/api/apps/:id/icon", async (c) => {
+    // Base64 takes four characters for three bytes.
+    const b = await readJson(c, Math.ceil(MAX_ICON_BYTES / 3) * 4 + 1024);
+    await setIcon(c.get("db"), c.get("session"), c.req.param("id"), parseIcon(b.icon), c.get("now"));
+    return c.json({ ok: true });
+  });
+
+  admin.delete("/api/apps/:id/icon", async (c) => {
+    await removeIcon(c.get("db"), c.get("session"), c.req.param("id"), c.get("now"));
     return c.json({ ok: true });
   });
 

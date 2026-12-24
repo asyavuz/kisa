@@ -28,6 +28,8 @@ const ACTIONS: Record<string, string> = {
   "app.analytics_off": "Stopped recording visits",
   "app.analytics_on": "Started recording visits",
   "app.create": "Created an app",
+  "app.icon_remove": "Removed an app's icon",
+  "app.icon_set": "Changed an app's icon",
   "app.rename": "Renamed an app",
   "app.suspend": "Suspended an app",
   "app.unsuspend": "Resumed an app",
@@ -49,7 +51,7 @@ const ACTIONS: Record<string, string> = {
 };
 
 /** The actions that take something away: their mark is madder, beside the words that say so. */
-const TAKING = new Set(["admin.disable", "app.suspend", "identity.remove", "key.revoke", "link.delete", "mobile.remove"]);
+const TAKING = new Set(["admin.disable", "app.icon_remove", "app.suspend", "identity.remove", "key.revoke", "link.delete", "mobile.remove"]);
 
 function markOf(action: string): IconName {
   if (action.startsWith("link")) return "link";

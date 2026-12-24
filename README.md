@@ -43,7 +43,7 @@ and its dark theme follows your system's.
 
 <img src="docs/images/apps-and-administrators.png" alt="Two pages of the panel. Apps: an ink sidebar with the Kısa wordmark over a field of short arcs, and six apps as cards, each with its own emblem of arcs, its prefix, its number of links and active keys, whether visits are recorded, and whether it is suspended. Administrators: each person as a card with their role, the emails they sign in with and when they last signed in, and the apps they created.">
 
-Your apps, each with its own emblem, and the administrators, with the emails
+Your apps, each with its own emblem or an icon you choose, and the administrators, with the emails
 they sign in with.
 
 <img src="docs/images/links-and-keys.png" alt="An app's Links tab, with tabs for Links, Keys, Visits and Settings, search by slug or origin, and a table of short links with their destinations, notes, expiry and creation date. Beside it, the same app's Keys tab in the dark theme: each key as a card with its allowed hosts, last use and creator, and buttons to edit its hosts, rotate it or revoke it.">

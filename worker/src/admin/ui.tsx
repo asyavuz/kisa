@@ -182,8 +182,16 @@ function arcPath(a: EmblemArc): string {
   return `M${a.x1} ${LINE}A${r1((a.x2 - a.x1) / 2)} ${a.ry} 0 0 ${a.below ? 0 : 1} ${a.x2} ${LINE}`;
 }
 
-/** An app's emblem: its own short arcs on ink, the same on every page. */
-export const Emblem: FC<{ id: string; large?: boolean }> = ({ id, large }) => {
+/** An app's icon if it has one, otherwise its emblem: its own short arcs on ink, the same on every page. */
+export const Emblem: FC<{ app: { id: string; icon: string | null }; large?: boolean }> = ({ app: { id, icon }, large }) => {
+  if (icon) {
+    // Beside the app's name on every page, so the picture itself has nothing to add for a screen reader.
+    return (
+      <span class={large ? "emblem own large" : "emblem own"} aria-hidden="true">
+        <img src={`/apps/${id}/icon/${icon}`} alt="" width={72} height={72} />
+      </span>
+    );
+  }
   const { xs, arcs } = emblemArcs(id);
   const hot = arcs.find((a) => a.hot);
   const isHot = (x: number) => hot !== undefined && (x === hot.x1 || x === hot.x2);

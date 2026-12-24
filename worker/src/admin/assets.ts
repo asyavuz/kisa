@@ -206,6 +206,8 @@ a.wordmark:focus-visible { outline-color: var(--spark); }
 .emblem { flex: none; display: block; width: 3.5rem; height: 3.5rem; border-radius: 10px; background: var(--night); box-shadow: inset 0 0 0 1px var(--night-line); }
 .emblem.large { width: 4.5rem; height: 4.5rem; border-radius: 14px; }
 .emblem > svg { display: block; width: 100%; height: 100%; }
+.emblem.own { background: #fff; overflow: hidden; }
+.emblem > img { display: block; width: 100%; height: 100%; }
 .emblem .base { stroke: var(--night-ink); stroke-opacity: .18; }
 .emblem .arc { fill: none; stroke: var(--night-ink); stroke-opacity: .62; stroke-width: 2; stroke-linecap: round; }
 .emblem .arc.hot { stroke: var(--spark); stroke-opacity: 1; stroke-width: 3; }
@@ -737,6 +739,21 @@ export const JS = String.raw`"use strict";
     return body;
   }
 
+  // The middle square of the chosen picture, drawn anew as a small PNG: nothing else in the file is sent.
+  async function iconOf(file) {
+    var side = 144;
+    var picture;
+    try { picture = await createImageBitmap(file); } catch (e) { return null; }
+    var cut = Math.min(picture.width, picture.height);
+    var canvas = document.createElement("canvas");
+    canvas.width = canvas.height = side;
+    var pen = canvas.getContext("2d");
+    pen.imageSmoothingQuality = "high";
+    pen.drawImage(picture, (picture.width - cut) / 2, (picture.height - cut) / 2, cut, cut, 0, 0, side, side);
+    picture.close();
+    return canvas.toDataURL("image/png").split(",")[1];
+  }
+
   document.addEventListener("submit", async function (ev) {
     var form = ev.target;
     if (!(form instanceof HTMLFormElement) || !form.dataset.api) return;
@@ -752,7 +769,13 @@ export const JS = String.raw`"use strict";
       var init = { method: method, credentials: "same-origin", headers: {} };
       if (method !== "DELETE") {
         init.headers["content-type"] = "application/json";
-        init.body = JSON.stringify(bodyOf(form, method === "PATCH"));
+        var body = bodyOf(form, method === "PATCH");
+        var picked = form.querySelector("input[type=file]");
+        if (picked) {
+          body[picked.name] = await iconOf(picked.files[0]);
+          if (!body[picked.name]) { fail(out, "That file can't be read as a picture. Choose a PNG, JPEG or WebP."); return; }
+        }
+        init.body = JSON.stringify(body);
       }
       var res = await fetch(form.dataset.api, init);
       var data = null;

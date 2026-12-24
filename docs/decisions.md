@@ -684,6 +684,14 @@ CREATE TABLE mobile_apps (                 -- the apps that open an app's links 
 );
 CREATE INDEX mobile_apps_app ON mobile_apps (app_id, created_at, id);
 
+CREATE TABLE app_icons (                   -- an app's own icon in the panel (0006)
+  app_id     TEXT PRIMARY KEY REFERENCES apps(id),
+  tag        TEXT NOT NULL,                -- the start of the picture's SHA-256, for its address
+  png        BLOB NOT NULL,                -- 144 × 144 pixels, at most 96 KB
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL                 -- admin id
+);
+
 CREATE TABLE admin_identities (
   email        TEXT PRIMARY KEY,           -- ASCII lower case; non-ASCII addresses are refused
   admin_id     TEXT NOT NULL REFERENCES admins(id),
@@ -916,6 +924,12 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 - **Each app has an emblem:** its own few points and arcs on ink, one of them
   vermilion, drawn from a seed of its ID, so it is the same on every page.
   Each administrator's initials sit in a ring with their own arc of vermilion.
+- **An app can have its own icon instead,** chosen on its Settings tab. The
+  browser crops the picture to its middle square and draws it anew as a PNG of
+  144 pixels, so nothing else in the file is sent. The Worker accepts only that
+  size and form, and serves it from the panel's own host, behind the Access
+  check. It is kept in a table of its own, so reading an app never reads the
+  picture. SVG isn't accepted.
 - **The arc field** is drawn by `worker/scripts/assets.mjs` from a fixed seed,
   as one SVG. The same script copies the ten woff2 files it uses from
   `@fontsource/bricolage-grotesque`, `@fontsource/instrument-sans` and

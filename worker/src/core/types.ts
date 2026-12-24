@@ -10,6 +10,9 @@ export interface AppRow {
   created_by: string;
 }
 
+/** An app as the panel shows it: with the tag of its own icon, or null if it has its emblem. */
+export type AppWithIcon = AppRow & { icon: string | null };
+
 export interface LinkRow {
   id: string;
   path: string;
