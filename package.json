@@ -22,7 +22,7 @@
     "fsevents": false
   },
   "devDependencies": {
-    "@redocly/cli": "~2.88.0"
+    "@redocly/cli": "~2.92.0"
   },
   "cloudflare": {
     "bindings": {
