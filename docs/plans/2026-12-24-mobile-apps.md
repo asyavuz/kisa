@@ -76,6 +76,9 @@ Android requires. One mobile app can't belong to two Kısa apps.
 - Each pattern becomes `/<prefix>/<pattern>`. Apple's components also carry
   `"caseSensitive": false`.
 - Suspended apps stay listed: suspending stops keys, not links.
+- `/robots.txt` allows these two paths before `Disallow: /`, in case a
+  verifier honours it.
+- The other headers of the short host stay: HSTS, `nosniff`, `noindex`.
 
 ### Changes (`core/mobile.ts`)
 
@@ -86,6 +89,9 @@ require the `version` the request read. Audit actions `mobile.add`,
 fingerprints and patterns (before and after for an edit). The platform can't be
 changed. Refusals: `409` when the identifier is in use or someone else's change
 won, `401` when the administrator is no longer active, `404` when it is gone.
+The limit of 20 is a condition of the insert itself. An edit uses
+`UPDATE OR IGNORE`, so that a taken identifier is a `409`, not a failed batch.
+Audit rows follow `changes() = 1`. An edit that changes nothing writes nothing.
 
 ### Panel
 
@@ -94,7 +100,8 @@ identifier, fingerprints and full patterns (`/k/?????`), an edit dialog and
 **Remove** with a confirmation; an add dialog per platform. Hints say that `?` is one
 character, that generated and root slugs can't open an app, that phones may
 take a day or more to notice a change, and, for Android, that version 14 and
-earlier ignore the patterns, so the app's manifest must keep to the prefix.
+earlier ignore the patterns, so the app's manifest must keep to the prefix and
+to the length of its slugs, or sealed links open in the app there.
 
 ### Tests
 
@@ -105,21 +112,26 @@ earlier ignore the patterns, so the app's manifest must keep to the prefix.
   `/.well-known/` paths still `404`.
 - Panel: add, edit, remove, their audit rows and rendered pages; a taken
   identifier; the 21st entry; another app's entry ID; a lost race and an
-  administrator disabled mid-request write nothing (hooked D1).
+  administrator disabled mid-request write nothing (hooked D1); the limit and
+  the identifier hold when another request wins the race.
+- A suspended app in both files, and every header of both answers.
 
 ## Branch 2: device destinations and store pages
 
 ### Data: migration `0005_device_destinations.sql`
 
-- `mobile_apps.store_url TEXT`, null for none.
+- `mobile_apps.store_url TEXT`, null for none, at most 2,048 characters. It
+  passes the check of an administrator's destination, Kısa's own hosts refused.
 - `links.ios_url`, `ios_origin`, `android_url`, `android_origin`, null for none,
   with the same length check as `url`.
 - Partial indexes `(app_id, ios_origin, id)` and `(app_id, android_origin, id)`
   where not null, for the origin rewrite.
-- `links_app_url_permanent` becomes unique on the app, `url` and both device
-  URLs (`COALESCE(…, '')`). The new index is created before the old one is
-  dropped. The previous Worker keeps running in between: it names no index, and
+- `links_app_urls_permanent`, unique on the app, `url` and both device URLs
+  (`COALESCE(…, '')`), replaces `links_app_url_permanent`. The new index is
+  created before the old one is dropped. The previous Worker keeps running in between: it names no index, and
   the links it makes have no device URLs.
+  Once links have device URLs, going back to the previous Worker makes it ignore
+  them and take such a link for one without: the README says so.
 
 ### Redirect
 
@@ -135,20 +147,25 @@ For a live link, by user agent:
 - If several entries match, the oldest with a store page wins.
 - Store pages apply to chosen slugs only, as patterns do. Expired and unknown
   links still get the usual answer first.
-- Still one D1 query. `HEAD` goes where `GET` does. Visits are recorded as now.
+- Still one D1 query: a subquery returns the app's entries for the visitor's
+  platform that have a store page, and the Worker matches the patterns. `HEAD` goes where `GET` does. Visits are recorded as now.
 
 ### API
 
 - `ios_url` and `android_url` on create, batch and `PATCH` (`null` clears), and
   in the link object. Both null in every view that hides a sealed link's `url`.
 - Each passes the checks of `url`, the key's allowed hosts included. The error
-  names the field.
+  names the field. The shape of all three is checked before any host, so
+  a malformed URL is `400` even beside a host that isn't allowed.
 - **Same link:** a create is idempotent only if both device URLs match too.
 - **Changing with a key:** as today the link's current `url` must be on an
   allowed host. A device URL can be replaced or cleared only if its current host
-  is allowed too, so a key can't undo what an administrator set elsewhere.
+  is allowed too, so a key can't undo what an administrator set elsewhere. `DELETE` needs
+  every URL of the link to be on an allowed host, for the same reason.
 - **`rewrite-origin`** moves every URL of a link that is on `from`, including
-  links where only a device URL is. `too_long` and `url_taken` cover all three.
+  links where only a device URL is, whatever host its other URLs are on.
+  `too_long` and `url_taken` cover all three. Each statement picks its links by
+  a `UNION` of three indexed ranges, never an `OR` that could scan the app.
 - **`origin`** and the origin filter of the list still mean `url` alone.
 - The batch body limit rises from 64 KB to 160 KB: 20 links with three URLs of
   2,048 characters don't fit in 64 KB.
@@ -162,7 +179,9 @@ older entries that lack them.
 ### Panel
 
 Two optional fields in the new-link and edit dialogs; the link page lists the
-device destinations. The mobile app dialogs gain **Store page**, with a hint to
+device destinations. A sealed link's are never put in the page: the fields start
+empty, meaning keep, with a **Remove** checkbox for each that is set. The mobile
+app dialogs gain **Store page**, with a hint to
 leave it empty if the links also work in a browser.
 
 ### Clients and contract
@@ -173,15 +192,20 @@ a missing device URL as null, so they still work with an older Worker.
 ### Tests
 
 - The table above, for every row and precedence, with real user agents.
-- Store page: matching and non-matching slugs, root and generated links, an
-  expired link, two entries, the other platform's entry only.
+- Store page: matching and non-matching slugs, capitals in the request, root and
+  generated links, an expired link, an older entry without a store page beside a
+  newer one with it, the other platform's entry only.
 - API: validation and allowed hosts per field, idempotency both ways, two
   permanent links differing only in a device URL, a concurrent create, `PATCH`
   set, clear and the key rule, a full batch at the new size limit.
 - Rewrite: only a device URL on `from`, all three, paging over the union,
-  `too_long` through a device URL, exactly the moved links in the audit row.
-- Restore with device URLs, and from an older entry.
-- The leak sweep gains a sealed link with both device URLs.
+  `too_long` through a device URL, exactly the moved links in the audit row, and
+  the rows read for one device URL in an app of 1,500 links.
+- Restore with device URLs, from an older entry, and beside a permanent link that
+  differs only in a device URL.
+- A leak sweep, which section 11 of the decisions describes but the tests lack:
+  a sealed link with both device URLs, through every endpoint and page.
+- Clients: a link without the two fields reads as null.
 
 ## Documentation
 
@@ -203,3 +227,25 @@ and `CHANGELOG.md`.
 
 `make lint` and `make test`, our Semgrep rules, the panel looked at in a browser
 through `wrangler dev`, and a Neon High review of the diff.
+
+## Independent review (Gemini 4 Neon High, 2026-12-24)
+
+15 findings. Each was checked against the code; the plan above has the changes.
+
+| # | Finding | Verdict |
+| - | ------- | ------- |
+| 1 | `robots.txt` may stop Android's verification | Unconfirmed: the vendors' pages don't mention it. The two files are allowed anyway |
+| 2 | The new unique index can't share the old one's name | Confirmed: named |
+| 3 | The rewrite over three columns could scan, and miscount a page | Confirmed: `UNION` of indexed ranges, and a test of the rows read |
+| 4 | A key could delete what an administrator set; the rewrite reaches links with another main host | First part confirmed: `DELETE` checks every URL. The second is intended, and now written down |
+| 5 | `store_url` had no validation | Confirmed |
+| 6 | The leak sweep test doesn't exist | Confirmed: written in branch 2 |
+| 7 | A sealed link's device URLs in the edit dialog | Confirmed: empty fields and a **Remove** checkbox |
+| 8 | Clients must fill in missing fields | Confirmed |
+| 9 | Limits and uniqueness need conditions inside the batch | Confirmed |
+| 10 | Restore's uniqueness check needs the device URLs | Confirmed |
+| 11 | On Android 14 and earlier, a prefix-only manifest opens sealed links | Confirmed: in the hint and the README |
+| 12 | Shape of all URLs before any host | Confirmed |
+| 13 | Tests a wrong build would pass | Confirmed: added |
+| 14 | Going back to the previous Worker | Confirmed: documented |
+| 15 | Smaller omissions (section 1, test reset, audit mark) | Confirmed |
