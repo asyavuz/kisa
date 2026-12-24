@@ -5,7 +5,7 @@
 import type { FC, PropsWithChildren } from "hono/jsx";
 import type { Session } from "../core/admin";
 import { VERSION } from "../version";
-import { CSS_PATH, JS_PATH } from "./assets";
+import { CSS_PATH, ICON_PATH, JS_PATH } from "./assets";
 import { Icon, type IconName } from "./icons";
 import { Avatar, Chip, Copy } from "./ui";
 
@@ -144,6 +144,7 @@ export const Layout: FC<PropsWithChildren<{ title: string; session: Session | nu
       <meta name="robots" content="noindex" />
       <meta name="color-scheme" content="light dark" />
       <title>{`${title} – Kısa`}</title>
+      <link rel="icon" type="image/svg+xml" href={ICON_PATH} />
       <link rel="stylesheet" href={CSS_PATH} />
       <script src={JS_PATH} defer></script>
     </head>

@@ -781,14 +781,20 @@ function tag(text: string): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+/** The tab's icon: the wordmark's arc on ink, thicker so that it holds at 16 pixels. */
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#16181d"/><path d="M7 21.5a9 9 0 0 1 18 0" fill="none" stroke="#ff6b3d" stroke-width="3.5"/><circle cx="7" cy="21.5" r="3.5" fill="#ece8e1"/><circle cx="25" cy="21.5" r="3.5" fill="#ece8e1"/></svg>`;
+
 const CSS_NAME = `app.${tag(CSS)}.css`;
 const JS_NAME = `app.${tag(JS)}.js`;
+const ICON_NAME = `icon.${tag(ICON)}.svg`;
 export const CSS_PATH = `/assets/${CSS_NAME}`;
 export const JS_PATH = `/assets/${JS_NAME}`;
+export const ICON_PATH = `/assets/${ICON_NAME}`;
 
 const OWN: Readonly<Record<string, { type: string; body: string }>> = {
   [CSS_NAME]: { type: "text/css; charset=utf-8", body: CSS },
   [JS_NAME]: { type: "text/javascript; charset=utf-8", body: JS },
+  [ICON_NAME]: { type: "image/svg+xml", body: ICON },
 };
 
 /** The bytes of a base64 text: atob gives one character for each byte. */

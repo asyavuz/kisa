@@ -531,3 +531,17 @@ describe("the format rules of form fields", () => {
     expect(rule("[a-z0-9][").test("-app")).toBe(false);
   });
 });
+
+describe("the tab's icon", () => {
+  it("is named by every page and served by the panel itself, as its content policy asks", async () => {
+    const h = await harness();
+    await resetDb();
+    await seed(h);
+    const page = await (await admin(h, "owner@example.com", "GET", "/")).text();
+    const href = /<link rel="icon" type="image\/svg\+xml" href="(\/assets\/icon\.[0-9a-f]{8}\.svg)"/.exec(page)?.[1] ?? "";
+    const res = await admin(h, "owner@example.com", "GET", href);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(await res.text()).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  });
+});
