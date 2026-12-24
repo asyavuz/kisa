@@ -515,3 +515,19 @@ describe("identity routes", () => {
     expect(bad.status).toBeLessThan(500);
   });
 });
+
+describe("the format rules of form fields", () => {
+  it("are ones browsers accept: they compile a pattern with the v flag, and ignore one that fails", async () => {
+    const h = await harness();
+    await resetDb();
+    await seed(h);
+    const pages = await Promise.all(["/", "/apps/alpha"].map(async (path) => (await admin(h, "owner@example.com", "GET", path)).text()));
+    const patterns = pages.flatMap((page) => Array.from(page.matchAll(/ pattern="([^"]+)"/g), (m) => m[1] ?? ""));
+    const rule = (start: string) => new RegExp(`^(?:${patterns.find((p) => p.startsWith(start)) ?? "missing"})$`, "v");
+    for (const p of patterns) expect(() => new RegExp(p, "v"), p).not.toThrow();
+    expect(rule("[A-Za-z0-9").test("my-Slug-1")).toBe(true);
+    expect(rule("[A-Za-z0-9").test("my_slug")).toBe(false);
+    expect(rule("[a-z0-9][").test("my-app")).toBe(true);
+    expect(rule("[a-z0-9][").test("-app")).toBe(false);
+  });
+});
