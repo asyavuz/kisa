@@ -428,3 +428,73 @@ def test_sonar_address_refuses_plain_http_off_loopback_and_tailscale(
     host = url.split("//", 1)[1].split("/", 1)[0].split("@")[-1].split(":")[0].lower()
     assert host not in done.stderr.lower()
     assert "Tailscale" in done.stderr
+
+
+OWN, PEER, STRANGER = "100.101.102.103", "100.64.0.10", "100.64.0.99"
+
+
+def fake_network(
+    tmp_path: Path, *, interface_address: str, state: str = "Running", installed: bool = True
+) -> str:
+    """A PATH where every route leaves by one interface with the given address, and Tailscale, if
+    installed, is in the given state, with this machine at OWN and one peer at PEER."""
+    fakes = tmp_path / "fakes"
+    fakes.mkdir()
+    commands = {
+        "ip": f"""case "$*" in
+            "route get "*) echo "$3 dev net0 src {interface_address} uid 1000" ;;
+            *) echo "    inet {interface_address}/24 scope global dynamic net0" ;;
+            esac""",
+        "getent": f'echo "{PEER} STREAM $2"',
+        "tailscale": f"""case "$*" in
+            "status --json") printf '{{\\n  "BackendState": "{state}"\\n}}\\n' ;;
+            "ip -4") echo {OWN} ;;
+            "ip -4 {PEER}") echo {PEER} ;;
+            *) echo "no peer found" >&2; exit 1 ;;
+            esac""",
+    }
+    for name, body in commands.items():
+        if name == "tailscale" and not installed:
+            continue
+        (fakes / name).write_text(f"#!/bin/sh\n{body}\n")
+        (fakes / name).chmod(0o755)
+    # Only the system's own tools besides: a real tailscale must not answer for the missing one.
+    for tool in ("bash", "env", "tr", "sed", "awk", "grep", "head", "tail", "cat", "dirname"):
+        found = shutil.which(tool)
+        assert found
+        (fakes / tool).symlink_to(found)
+    return str(fakes)
+
+
+def sonar_transport(host: str, path: str) -> int:
+    return run([str(ROOT / "scripts/sonar_transport.sh"), host], ROOT, {"PATH": path}).returncode
+
+
+@pytest.mark.parametrize("host", [PEER, "sonar.tail1234.ts.net"])
+def test_plain_http_is_accepted_to_a_tailscale_peer(tmp_path: Path, host: str) -> None:
+    assert sonar_transport(host, fake_network(tmp_path, interface_address=OWN)) == 0
+
+
+@pytest.mark.parametrize(
+    ("interface_address", "state", "installed", "host"),
+    [
+        # A network that hands out CGNAT addresses, as Tailscale's are: the reported case.
+        ("100.64.0.23", "Stopped", True, PEER),
+        ("100.64.0.23", "Stopped", True, "sonar.tail1234.ts.net"),
+        ("100.64.0.23", "Running", True, PEER),
+        # One digit more than this machine's own address.
+        (OWN + "9", "Running", True, PEER),
+        # This machine's own address, but Tailscale is off, missing, or doesn't know the server.
+        (OWN, "Stopped", True, PEER),
+        (OWN, "NeedsLogin", True, PEER),
+        (OWN, "Running", False, PEER),
+        (OWN, "Running", True, STRANGER),
+    ],
+)
+def test_plain_http_is_refused_unless_tailscale_itself_carries_it(
+    tmp_path: Path, interface_address: str, state: str, installed: bool, host: str
+) -> None:
+    path = fake_network(
+        tmp_path, interface_address=interface_address, state=state, installed=installed
+    )
+    assert sonar_transport(host, path) != 0

@@ -213,7 +213,8 @@ paths:
         Only the fields sent change; `null` clears `ios_url`,
         `android_url`, `expires_at` or `note`.
         The current destination and the new one must both be on the key's
-        allowed hosts. Root links can't be changed with a key.
+        allowed hosts. To change `expires_at`, so must the current `ios_url`
+        and `android_url`. Root links can't be changed with a key.
       requestBody:
         required: true
         content:

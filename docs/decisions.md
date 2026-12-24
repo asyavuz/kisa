@@ -296,7 +296,7 @@ a mobile app's store page), whether it comes from an app or an administrator.
 | ------ | ------------ |
 | Read (list, get, by-slug, stats) | The link belongs to the key's app. Sealed links show only limited fields (section 4) |
 | Create | The host of every destination is allowed for the key |
-| Change (`PATCH`, `DELETE`, `rewrite-origin`) | All of the following: the link belongs to the key's app; its **current** host is allowed for the key; any **new** host is allowed for the key; and the link is not a root slug. Root slugs are read-only for keys. For `PATCH` and `DELETE`, the current host is that of `url`; to replace or clear a device destination, its own current host must be allowed too, and to delete a link, that of every destination. For `rewrite-origin`, both hosts are those it names, whatever host a link's other destinations are on. A key can so never undo what an administrator set elsewhere |
+| Change (`PATCH`, `DELETE`, `rewrite-origin`) | All of the following: the link belongs to the key's app; its **current** host is allowed for the key; any **new** host is allowed for the key; and the link is not a root slug. Root slugs are read-only for keys. For `PATCH` and `DELETE`, the current host is that of `url`; to replace or clear a device destination, its own current host must be allowed too, and to delete a link or change its expiry, that of every destination. For `rewrite-origin`, both hosts are those it names, whatever host a link's other destinations are on. A key can so never undo what an administrator set elsewhere |
 | Anything | The app is not suspended. A suspended app's keys get `403 app_suspended`, but its links keep redirecting |
 
 ### Key authentication
@@ -1044,9 +1044,11 @@ The README documents each of these procedures.
 - **Changing the short domain:** add the new host, move the old one to
   `SHORT_HOST_ALIASES`, and keep it for as long as printed labels exist.
 - **Restoring D1 with Time Travel:**
-  - **Before** restoring, export the `key.revoke`, `admin.disable`,
-    `app.suspend` and `link.delete` audit rows after the restore point, and
-    apply them again afterwards. Otherwise revoked keys come back to life.
+  - **Before** restoring, export every audit row after the restore point, not a
+    list of actions, which a new action could be missing from. Afterwards,
+    apply again those that took access away. Otherwise revoked keys, and the
+    sign-in emails of administrators that were removed or moved, work again.
+  - The panel stays closed to everyone else, in Access, until that is done.
   - Apps then replay their idempotent creates. This is safe for an app that
     keeps its slugs and URLs.
 - **Lost owners:** the recovery script (section 8).

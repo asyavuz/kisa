@@ -247,7 +247,11 @@ describe("device destinations through the API", () => {
     expect((await api(h, s.keyA, "PATCH", `/v1/links/${id}`, { ios_url: null })).status).toBe(403);
     expect((await api(h, s.keyA, "PATCH", `/v1/links/${id}`, { ios_url: IOS })).status).toBe(403);
     expect((await api(h, s.keyA, "DELETE", `/v1/links/${id}`)).status).toBe(403);
-    expect((await api(h, s.keyA, "PATCH", `/v1/links/${id}`, { note: "fine" })).status).toBe(200);
+    // Nor ended by an expiry, which would do what the refused delete does.
+    const soon = new Date(T0 + 61_000).toISOString();
+    expect((await api(h, s.keyA, "PATCH", `/v1/links/${id}`, { expires_at: soon })).status).toBe(403);
+    expect((await api(h, s.keyA, "PATCH", `/v1/links/${id}`, { note: "fine", expires_at: null })).status).toBe(200);
+    expect(await env.DB.prepare("SELECT expires_at FROM links WHERE id = ?").bind(id).first("expires_at")).toBeNull();
     expect(await goes(`https://${SHORT}/a/ab3de`, UA.iphone)).toBe(STORE);
   });
 
@@ -257,6 +261,14 @@ describe("device destinations through the API", () => {
     const res = await api(h, s.keyA, "POST", "/v1/links/batch", { links });
     expect(res.status).toBe(200);
     expect((await body<{ results: { status: number }[] }>(res)).results.map((r) => r.status)).toEqual(Array.from({ length: 20 }, () => 201));
+  });
+});
+
+describe("an expiry and device destinations", () => {
+  it("can change when the key may link to every one of them", async () => {
+    const { id } = await make({ url: WEB, ios_url: IOS, android_url: DROID });
+    const soon = new Date(T0 + 61_000).toISOString();
+    expect((await api(h, s.keyA, "PATCH", `/v1/links/${id}`, { expires_at: soon })).status).toBe(200);
   });
 });
 

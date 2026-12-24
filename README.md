@@ -467,25 +467,41 @@ Keep the alias for as long as anything printed with it exists.
 
 ### Restoring the database with Time Travel
 
-D1 keeps 30 days of history (7 on the Free plan). A restore also brings back
-keys you have revoked since then, so first save the changes that must survive.
+D1 keeps 30 days of history (7 on the Free plan). A restore also undoes every
+change that took access away since then: revoked keys work again, and so do the
+sign-in emails you removed. So first save what must survive.
 
-1. **Before restoring**, export the audit rows written after the restore point
+1. **Before restoring**, export every audit row written after the restore point
    (`<ms>` is the restore point in milliseconds since the epoch):
 
    ```sh
    npx wrangler d1 execute DB --remote -c wrangler.production.jsonc --json --command \
-     "SELECT * FROM audit_log WHERE at > <ms> AND action IN ('key.revoke', 'admin.disable', 'app.suspend', 'link.delete')" > after-restore-point.json
+     "SELECT * FROM audit_log WHERE at > <ms> ORDER BY id" > after-restore-point.json
    ```
 
-2. Restore:
+2. In Cloudflare Access, change the panel's policy to let only you in, so that
+   nobody signs in with an email that comes back.
+3. Restore:
 
    ```sh
    npx wrangler d1 time-travel restore kisa --timestamp=<ISO 8601 time> -c wrangler.production.jsonc
    ```
 
-3. Apply the exported changes again in the panel: revoke the keys, disable the
-   administrators, suspend the apps and delete the links.
+4. Go through the exported rows in order, and apply again in the panel every
+   change that took something away:
+
+   | Action | Do again |
+   | ------ | -------- |
+   | `key.revoke`, `key.update` | Revoke the key, or narrow its allowed hosts |
+   | `key.rotate`, `key.create` | The new key is gone: make another for the app, and revoke the old one |
+   | `admin.disable`, `admin.role` | Disable the administrator, or change their role |
+   | `identity.remove`, `identity.move` | Remove the sign-in email, or move it |
+   | `app.suspend` | Suspend the app |
+   | `link.delete`, `link.update`, `links.rewrite` | Delete the link, or set its expiry and destinations |
+   | `mobile.remove`, `mobile.update` | Remove or change the mobile app |
+
+5. Check that the **Administrators** page lists only the people and emails it
+   should, and only then let the others in again.
 
 Apps can then repeat their creates. Creates are idempotent, so this is safe.
 
