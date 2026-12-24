@@ -119,7 +119,7 @@ async function requireStillOwner(db: Db, s: Session): Promise<void> {
   if (actor.role !== "owner") throw new ApiError("forbidden", "Only owners can manage administrators");
 }
 
-export async function writeRefused(db: Db, s: Session): Promise<never> {
+async function writeRefused(db: Db, s: Session): Promise<never> {
   const active = await db.first<{ id: string }>("SELECT id FROM admins WHERE id = ? AND disabled_at IS NULL", s.admin.id);
   throw active ? new ApiError("edit_conflict", "Someone else changed this at the same time: reload and try again") : new ApiError("unauthorized");
 }

@@ -172,7 +172,7 @@ The examples use `short.example` for the short links:
 
 | Variable | Example | Serves |
 | -------- | ------- | ------ |
-| `SHORT_HOST` | `short.example` | Redirects only |
+| `SHORT_HOST` | `short.example` | Redirects, and the two files that name your mobile apps |
 | `API_HOST` | `api.short.example` | The API |
 | `ADMIN_HOST` | `admin.short.example` | The admin panel |
 

@@ -669,7 +669,7 @@ CREATE TABLE admins (
 CREATE TABLE mobile_apps (                 -- the apps that open an app's links (0004)
   id           TEXT PRIMARY KEY,           -- 'mob_' + 12 random base32 characters
   app_id       TEXT NOT NULL REFERENCES apps(id),
-  platform     TEXT NOT NULL,              -- 'ios' or 'android'
+  platform     TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
   identifier   TEXT NOT NULL,              -- 'TEAMID.bundle.id', or the package name
   fingerprints TEXT NOT NULL,              -- JSON array; '[]' for ios
   patterns     TEXT NOT NULL,              -- JSON array, at least one entry
