@@ -248,6 +248,11 @@ function replacing(c: C, current: string | null, next: Destination | null): Dest
   return next;
 }
 
+/** Every phone destination of a link is one the key may replace. */
+function assertAllReplaceable(c: C, row: LinkRow): void {
+  for (const url of [row.ios_url, row.android_url]) replacing(c, url, null);
+}
+
 function changeError(code: ErrorCode, detail?: string): never {
   throw new ApiError(code, detail);
 }
@@ -380,6 +385,8 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
     if (dests.url !== null) changes.dest = dests.url;
     if (sent.includes("ios_url")) changes.ios = replacing(c, row.ios_url, dests.ios_url);
     if (sent.includes("android_url")) changes.android = replacing(c, row.android_url, dests.android_url);
+    // An expiry ends every destination, as a delete does, so a new one needs the same permission.
+    if (changes.expiresAt !== undefined && changes.expiresAt !== row.expires_at) assertAllReplaceable(c, row);
     const out = await updateLink(c.get("db"), c.get("actor"), row, changes, c.get("now"));
     if (out.kind === "error") changeError(out.code, out.detail);
     if (out.kind === "deleted") changeError("internal");
@@ -390,7 +397,7 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
     const row = await ownLink(c, c.req.param("id"));
     assertChangeable(c, row);
     // A delete takes every destination away, so each must be one the key may change.
-    for (const url of [row.ios_url, row.android_url]) replacing(c, url, null);
+    assertAllReplaceable(c, row);
     const out = await deleteLink(c.get("db"), c.get("actor"), row, c.get("now"));
     if (out.kind === "error") changeError(out.code, out.detail);
     return c.body(null, 204);
