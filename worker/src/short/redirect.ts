@@ -1,7 +1,8 @@
-// The short host: redirects only. See docs/decisions.md §2 ("Redirects").
+// The short host: redirects, and the files that name the apps that open its links. See docs/decisions.md §2 ("Redirects").
 
 import type { Config } from "../env";
 import { parseShortPath } from "../lib/paths";
+import { ASSOCIATION_FILES, associationFile } from "./wellknown";
 import { classifyBrowser, classifyDevice, countryCode, referrerDomain } from "../lib/ua";
 
 // HTTPS only, remembered for a year by browsers (each host alone: its siblings in the zone are not Kısa's).
@@ -16,12 +17,31 @@ function text(status: number, body: string, extra: Record<string, string> = {}):
   return new Response(body, { status, headers: { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8", ...extra } });
 }
 
+function unavailable(): Response {
+  return text(503, "Temporarily unavailable\n", { "retry-after": "60" });
+}
+
+// The files of wellknown.ts are allowed, should a system that checks them ask here first.
+const ROBOTS = ["User-agent: *", ...Array.from(ASSOCIATION_FILES.keys(), (path) => "Allow: " + path), "Disallow: /", ""].join("\n");
+
 function redirect(location: string, extra: Record<string, string> = {}): Response {
   return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location, ...extra } });
 }
 
 function notFound(cfg: Config): Response {
   return cfg.notFoundUrl ? redirect(cfg.notFoundUrl) : text(404, "Not found\n");
+}
+
+/** The files at fixed paths, which the path grammar would refuse for their dots; null for any other path. */
+async function fixedFile(pathname: string, db: D1Database): Promise<Response | null> {
+  if (pathname === "/robots.txt") return text(200, ROBOTS);
+  const platform = ASSOCIATION_FILES.get(pathname);
+  if (!platform) return null;
+  try {
+    return text(200, await associationFile(db, platform), { "content-type": "application/json", "cache-control": "public, max-age=300" });
+  } catch {
+    return unavailable();
+  }
 }
 
 interface Target {
@@ -43,7 +63,8 @@ export async function handleShort(
   if (request.method !== "GET" && request.method !== "HEAD") {
     return text(405, "Method not allowed\n", { allow: "GET, HEAD" });
   }
-  if (url.pathname === "/robots.txt") return text(200, "User-agent: *\nDisallow: /\n");
+  const fixed = await fixedFile(url.pathname, db);
+  if (fixed) return fixed;
   if (url.pathname === "/") return cfg.homeUrl ? redirect(cfg.homeUrl) : notFound(cfg);
 
   const path = parseShortPath(url.pathname);
@@ -58,7 +79,7 @@ export async function handleShort(
       .bind(path)
       .first<Target>();
   } catch {
-    return text(503, "Temporarily unavailable\n", { "retry-after": "60" });
+    return unavailable();
   }
   if (!target || (target.expires_at !== null && target.expires_at <= now)) return notFound(cfg);
 

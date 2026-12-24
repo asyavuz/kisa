@@ -43,15 +43,18 @@ const ACTIONS: Record<string, string> = {
   "link.restore": "Restored a link",
   "link.update": "Changed a link",
   "links.rewrite": "Moved links to a new origin",
+  "mobile.add": "Added a mobile app",
+  "mobile.remove": "Removed a mobile app",
+  "mobile.update": "Changed a mobile app",
 };
 
 /** The actions that take something away: their mark is madder, beside the words that say so. */
-const TAKING = new Set(["admin.disable", "app.suspend", "identity.remove", "key.revoke", "link.delete"]);
+const TAKING = new Set(["admin.disable", "app.suspend", "identity.remove", "key.revoke", "link.delete", "mobile.remove"]);
 
 function markOf(action: string): IconName {
   if (action.startsWith("link")) return "link";
   if (action.startsWith("key.")) return "key";
-  if (action.startsWith("app.")) return "apps";
+  if (action.startsWith("app.") || action.startsWith("mobile.")) return "apps";
   if (action.startsWith("identity.")) return "mail";
   return "user";
 }
@@ -86,12 +89,16 @@ const FIELD_NAMES: Record<string, string> = {
   email: "Email",
   emails: "Emails",
   expires_at: "Expires",
+  fingerprints: "Fingerprints",
   from: "From",
+  identifier: "Mobile app",
   ids: "Links",
   label: "Label",
   name: "Name",
   note: "Note",
   path: "Short link",
+  patterns: "Slug patterns",
+  platform: "Platform",
   prefix: "Prefix",
   replaces: "Replaces key",
   role: "Role",

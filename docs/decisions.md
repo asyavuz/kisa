@@ -28,6 +28,13 @@ agreement first.
   private to its operator. There is no sign-up, and no existing links need to be
   imported.
 
+## Added (owner, 2026-12-24)
+
+- **Mobile apps.** An app's settings name the iPhone and Android apps that open
+  its links (section 2, "Mobile apps"). It is general: nothing in it is
+  specific to one app. The plan and its review are in
+  [plans/2026-12-24-mobile-apps.md](plans/2026-12-24-mobile-apps.md).
+
 ## 1. Architecture
 
 One Worker serves three host names. All three are configurable and are attached
@@ -35,7 +42,7 @@ as Workers Custom Domains.
 
 | Host | Example | Serves |
 | ---- | ------- | ------ |
-| `SHORT_HOST` (plus any `SHORT_HOST_ALIASES`) | `short.example` | Redirects only |
+| `SHORT_HOST` (plus any `SHORT_HOST_ALIASES`) | `short.example` | Redirects, and the two files that name the mobile apps (section 2) |
 | `API_HOST` | `api.short.example` | The app API under `/v1/`, authenticated with app keys only |
 | `ADMIN_HOST` | `admin.short.example` | The admin panel. The **whole host** sits behind one Cloudflare Access application |
 
@@ -76,8 +83,10 @@ as Workers Custom Domains.
 
 ### Path grammar
 
-`/robots.txt` answers `Disallow: /`. Every other request path is checked
-**before any percent-decoding**, and must match:
+Three fixed paths are answered first: `/robots.txt`, which answers `Disallow: /`
+for everything but the other two, and the two files of "Mobile apps" below.
+Every other request path is checked **before any percent-decoding**, and must
+match:
 
 ```
 ^/SEG(/SEG)?/?$        SEG = [A-Za-z0-9-]{1,64}
@@ -151,6 +160,48 @@ as Workers Custom Domains.
 - **Floods** are left to Cloudflare's WAF and to the plan (section 9). A
   per-visitor limit inside the Worker can't stop requests from counting against
   the daily cap.
+
+### Mobile apps
+
+A phone opens an app from a link only if the link's own host names that app in a
+file. The phone reads the file through its maker's servers or by itself, never
+through a redirect, and then opens matching links **without asking Kısa**.
+
+| File | Read by |
+| ---- | ------- |
+| `/.well-known/apple-app-site-association` | iPhone and iPad |
+| `/.well-known/assetlinks.json` | Android |
+
+- **Set per app, by administrators**, on the app's settings page. An app has 0
+  to 20 mobile apps, each with:
+  - a platform, which never changes;
+  - an identifier: the team ID and bundle ID, or the Android package name. Each
+    belongs to one app of the installation, because Android reads one
+    declaration of an app per site;
+  - for Android, 1 to 5 SHA-256 certificate fingerprints;
+  - 1 to 10 slug patterns.
+- **Patterns** are written without the prefix, which Kısa adds, so one app can
+  never claim another's links. They hold letters, digits, `-` and `?`, which is
+  any one character. `*` is refused, and so is a pattern of more than 25
+  characters: a sealed slug has at least 26, so **no pattern matches a sealed
+  link**, and shared secrets stay in the browser.
+- **Chosen slugs only.** Generated and root slugs share the root with every app,
+  so they never open a mobile app.
+- **The answer** is `200` with `application/json` on the short host and every
+  alias, never a redirect, and an empty list when nothing is set. It may be
+  cached for 5 minutes; the makers' servers and the phones keep it for a day or
+  more. When D1 fails it is `503`. It isn't counted as a visit.
+- **Case:** Apple's file says `caseSensitive: false`, as Kısa ignores case.
+  Android's format has no such setting, so its patterns are in lower case.
+- **Android 14 and earlier ignore the patterns.** There the app's own manifest
+  decides, and Kısa can't limit it: a manifest that takes the whole prefix opens
+  sealed links too. The panel and the README say so.
+- **Suspended apps stay in the files:** suspending stops keys, not links.
+- **What it costs:** links opened in an app aren't counted, and expired or
+  deleted links still open it. The files are public, so anyone can see which
+  mobile apps an installation serves.
+- **Left out:** the makers' other uses of these files, such as shared passwords.
+  They apply to the whole host, which unrelated apps share.
 
 ## 3. Destinations and keys
 
@@ -573,6 +624,22 @@ CREATE TABLE admins (
   disabled_at INTEGER
 );
 
+CREATE TABLE mobile_apps (                 -- the apps that open an app's links (0004)
+  id           TEXT PRIMARY KEY,           -- 'mob_' + 12 random base32 characters
+  app_id       TEXT NOT NULL REFERENCES apps(id),
+  platform     TEXT NOT NULL,              -- 'ios' or 'android'
+  identifier   TEXT NOT NULL,              -- 'TEAMID.bundle.id', or the package name
+  fingerprints TEXT NOT NULL,              -- JSON array; '[]' for ios
+  patterns     TEXT NOT NULL,              -- JSON array, at least one entry
+  version      INTEGER NOT NULL DEFAULT 1, -- bumped on every change; used by conditional writes
+  created_at   INTEGER NOT NULL,
+  created_by   TEXT NOT NULL,              -- admin id
+  updated_at   INTEGER NOT NULL,
+  updated_by   TEXT NOT NULL,              -- admin id
+  UNIQUE (platform, identifier)
+);
+CREATE INDEX mobile_apps_app ON mobile_apps (app_id, created_at, id);
+
 CREATE TABLE admin_identities (
   email        TEXT PRIMARY KEY,           -- ASCII lower case; non-ASCII addresses are refused
   admin_id     TEXT NOT NULL REFERENCES admins(id),
@@ -841,6 +908,7 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 
 - **Apps:** create (ID, name, prefix, analytics), rename, switch analytics,
   suspend.
+- **Mobile apps**, on an app's settings page: add, edit, remove (section 2).
 - **Keys:**
   - create (the key is shown once);
   - **rotate**: a new key with the same app, label and hosts; the old one stays

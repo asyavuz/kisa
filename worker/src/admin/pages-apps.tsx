@@ -2,10 +2,12 @@
 // settings), each with its dialogs.
 
 import type { Child, FC } from "hono/jsx";
+import type { MobileAppRow } from "../core/mobile";
 import type { AppRow, LinkRow } from "../core/types";
 import { linkView } from "../core/view";
 import { StatsView, type VisitStats } from "./charts";
 import { Icon } from "./icons";
+import { MobileAppsCard } from "./pages-mobile";
 import {
   ActButton,
   Card,
@@ -646,7 +648,7 @@ const SuspendCard: FC<{ app: AppRow }> = ({ app }) => {
   );
 };
 
-export const AppSettingsPage: FC<{ app: AppSummary; shortHost: string }> = ({ app, shortHost }) => (
+export const AppSettingsPage: FC<{ app: AppSummary; mobile: MobileAppRow[]; shortHost: string }> = ({ app, mobile, shortHost }) => (
   <>
     <AppHead app={app} tab="settings" shortHost={shortHost} />
     <div class="settings">
@@ -683,6 +685,7 @@ export const AppSettingsPage: FC<{ app: AppSummary; shortHost: string }> = ({ ap
           </div>
         </form>
       </Card>
+      <MobileAppsCard app={app} rows={mobile} />
       <SuspendCard app={app} />
     </div>
   </>

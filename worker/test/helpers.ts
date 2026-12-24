@@ -236,6 +236,7 @@ export async function resetDb(): Promise<void> {
     env.DB.prepare("DELETE FROM links"),
     env.DB.prepare("DELETE FROM paths WHERE kind <> 'reserved'"),
     env.DB.prepare("DELETE FROM api_keys"),
+    env.DB.prepare("DELETE FROM mobile_apps"),
     env.DB.prepare("DELETE FROM apps"),
     env.DB.prepare("DELETE FROM admin_identities"),
     env.DB.prepare("DELETE FROM admins"),

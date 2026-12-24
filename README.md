@@ -64,7 +64,7 @@ flowchart LR
   apps([Your apps]) -->|"Bearer key"| api
   people([Administrators]) --> access{{Cloudflare Access}} --> panel
   subgraph worker [One Cloudflare Worker]
-    short["SHORT_HOST<br/>302 redirects only"]
+    short["SHORT_HOST<br/>302 redirects"]
     api["API_HOST<br/>/v1 API"]
     panel["ADMIN_HOST<br/>admin panel"]
   end
@@ -326,6 +326,8 @@ published to npm or PyPI; install them from this repository. A package called
 - **Keys:** shown once when created. Revoke them, edit their allowed hosts or
   rotate them in the app's **Keys** tab.
 - **Suspending an app** stops its keys at once. Its links keep redirecting.
+- **Mobile apps:** on an app's **Settings** tab, name the iPhone and Android apps
+  that open its links. See [Opening links in a mobile app](#opening-links-in-a-mobile-app).
 - **Links:** create, edit or delete any app's links, including root slugs.
   Find a link by its exact slug or ID. Sealed links show only their ID and
   origin.
@@ -333,6 +335,44 @@ published to npm or PyPI; install them from this repository. A package called
   deleted link can be restored from its `link.delete` entry, unless it was
   sealed. Every administrator, not only owners, can read it, and so sees the
   others' sign-in emails.
+
+### Opening links in a mobile app
+
+A phone can open a short link, scanned or tapped, straight in your app. Kısa
+tells phones which apps may do that, and for which links.
+
+1. In the panel, open the app's **Settings** tab and add the mobile app:
+   - **iPhone:** the team ID and bundle ID, such as `ABCDE12345.com.example.app`;
+   - **Android:** the package name and the SHA-256 fingerprint of its signing
+     certificate. If Google Play signs the app, copy it from the Play Console.
+2. Give the slug patterns that open it. `?` stands for one character, so for the
+   prefix `k` the pattern `?????` opens every `/k/` link with a 5-character slug.
+3. In the mobile app, claim the short host:
+   - **iPhone:** the associated domain `applinks:short.example`;
+   - **Android:** an intent filter with `android:autoVerify="true"` for `https`
+     and `short.example`. **Android 14 and earlier ignore the patterns**, so
+     limit the filter to the prefix and to the length of your slugs, for
+     example with `android:pathAdvancedPattern="/k/[a-z0-9-]{5}"` (Android 12
+     and later). A filter for all of `/k/` opens sealed links in the app too.
+
+   Claim each host of `SHORT_HOST_ALIASES` as well, if you have any.
+4. Check what phones will read:
+
+   ```sh
+   curl https://short.example/.well-known/apple-app-site-association
+   curl https://short.example/.well-known/assetlinks.json
+   ```
+
+   Neither may be redirected or blocked by a rule of your zone, such as a bot
+   check. Phones can take a day or more to notice a change.
+
+Good to know:
+- Only chosen slugs under the app's prefix can open an app. Generated and root
+  links always open in the browser, and so do sealed links, except as step 3 says.
+- The phone doesn't ask Kısa before it opens the app. Those opens aren't
+  counted as visits, and an expired or deleted link still opens the app, which
+  has to handle a code it doesn't know.
+- Both files are public: anyone can see which mobile apps you serve.
 
 ## Operations
 
@@ -500,6 +540,10 @@ only as a hash: if one is lost, rotate it.
 A link for sharing that acts as a secret, such as a private album. Its slug
 and destination are shown only in the answer that creates it; the panel shows
 its ID and origin, nothing more.
+
+**Can a link open my iPhone or Android app?**
+Yes, for the links you choose by the shape of their slug: see
+[Opening links in a mobile app](#opening-links-in-a-mobile-app).
 
 **Can I move to a new short domain later?**
 Yes, and the old links keep working: see

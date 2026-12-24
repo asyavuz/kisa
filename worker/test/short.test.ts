@@ -90,7 +90,7 @@ describe("missing links", () => {
 describe("the short host", () => {
   it("tells crawlers to stay away", async () => {
     const res = await call(h, "GET", `https://${SHORT}/robots.txt`);
-    expect(await res.text()).toBe("User-agent: *\nDisallow: /\n");
+    expect(await res.text()).toBe("User-agent: *\nAllow: /.well-known/apple-app-site-association\nAllow: /.well-known/assetlinks.json\nDisallow: /\n");
   });
 
   it("answers 503 when D1 is down", async () => {

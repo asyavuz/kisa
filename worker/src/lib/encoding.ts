@@ -85,6 +85,10 @@ export function newLinkId(): string {
   return `lnk_${randomBase32(12)}`;
 }
 
+export function newMobileId(): string {
+  return `mob_${randomBase32(12)}`;
+}
+
 export function newAdminId(): string {
   return `adm_${randomBase32(12)}`;
 }

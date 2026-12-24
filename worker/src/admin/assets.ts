@@ -390,6 +390,9 @@ a.short-link:hover .path { text-decoration-thickness: 2px; }
 .mark { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--accent-tint); color: var(--accent); }
 .mark.warn { background: var(--danger-tint); color: var(--danger); }
 .hosts { display: flex; flex-wrap: wrap; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+.mobile-apps { display: grid; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+.mobile-apps > li { display: grid; gap: .75rem; padding-block-end: 1.25rem; border-block-end: 1px solid var(--line); }
+.fingerprint { overflow-wrap: anywhere; }
 .hosts .chip { color: var(--ink); font-weight: 400; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .625rem 1.25rem; margin: 0; }
 .facts > div { display: contents; }
