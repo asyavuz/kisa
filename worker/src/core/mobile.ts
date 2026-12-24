@@ -4,7 +4,7 @@
 import { newMobileId } from "../lib/encoding";
 import { MAX_FINGERPRINTS, MAX_PATTERN_LENGTH, MAX_PATTERNS, parseFingerprints, parseIdentifier, parsePatterns, type Platform } from "../lib/mobile";
 import { ApiError } from "../lib/problem";
-import { auditIf, writeRefused, type Session } from "./admin";
+import { auditIf, type Session } from "./admin";
 import type { Db } from "./db";
 import { guardFailure } from "./links";
 import { guard, type Fragment } from "./types";
@@ -121,6 +121,20 @@ async function loadMobileApp(db: Db, appId: string, id: string): Promise<MobileA
   return row;
 }
 
+/** What a change came to, read in its own batch: whether it was made, and the version there now, null once removed. */
+interface Outcome {
+  done: number;
+  version: number | null;
+}
+const OUTCOME = "SELECT changes() AS done, (SELECT version FROM mobile_apps WHERE id = ?) AS version";
+
+/** Why a change by an active administrator wasn't made: someone else removed the entry, or changed it. */
+function lostTo(outcome: Outcome | null | undefined): ApiError {
+  return (outcome?.version ?? null) === null
+    ? new ApiError("not_found")
+    : new ApiError("edit_conflict", "Someone else changed this at the same time: reload and try again");
+}
+
 export async function updateMobileApp(db: Db, s: Session, appId: string, id: string, input: MobileAppInput, now: number): Promise<void> {
   const row = await loadMobileApp(db, appId, id);
   const next: Fields = {
@@ -130,32 +144,32 @@ export async function updateMobileApp(db: Db, s: Session, appId: string, id: str
   };
   if (next.identifier === row.identifier && next.fingerprints === row.fingerprints && next.patterns === row.patterns) return;
   const g = guard(s.actor);
-  const outcome = await db.batchThenFirst<{ done: number }>([
+  const outcome = await db.batchThenFirst<Outcome>([
     db.stmt(
       `UPDATE OR IGNORE mobile_apps SET identifier = ?, fingerprints = ?, patterns = ?, version = version + 1, updated_at = ?, updated_by = ?
         WHERE id = ? AND version = ? AND ${g.sql}`,
       next.identifier, next.fingerprints, next.patterns, now, s.admin.id, id, row.version, ...g.params,
     ),
     auditIf(db, s, "mobile.update", id, { before: detailOf(row), after: detailOf({ ...row, ...next }) }, now, APPLIED),
-    db.stmt("SELECT changes() AS done"),
+    db.stmt(OUTCOME, id),
   ]);
   if (outcome?.done === 1) return;
   const failed = await guardFailure(db, s.actor);
   if (failed) throw new ApiError(failed);
-  if (await identifierTaken(db, row.platform, next.identifier, id)) throw taken();
-  await writeRefused(db, s);
+  if (outcome?.version === row.version && (await identifierTaken(db, row.platform, next.identifier, id))) throw taken();
+  throw lostTo(outcome);
 }
 
 export async function removeMobileApp(db: Db, s: Session, appId: string, id: string, now: number): Promise<void> {
   const row = await loadMobileApp(db, appId, id);
   const g = guard(s.actor);
-  const outcome = await db.batchThenFirst<{ done: number }>([
+  const outcome = await db.batchThenFirst<Outcome>([
     db.stmt(`DELETE FROM mobile_apps WHERE id = ? AND version = ? AND ${g.sql}`, id, row.version, ...g.params),
     auditIf(db, s, "mobile.remove", id, detailOf(row), now, APPLIED),
-    db.stmt("SELECT changes() AS done"),
+    db.stmt(OUTCOME, id),
   ]);
   if (outcome?.done === 1) return;
   const failed = await guardFailure(db, s.actor);
   if (failed) throw new ApiError(failed);
-  await writeRefused(db, s);
+  throw lostTo(outcome);
 }

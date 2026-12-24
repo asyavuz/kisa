@@ -138,9 +138,12 @@ describe("the association files", () => {
       expect(res.headers.get("cache-control")).toBe("public, max-age=300");
       expect(res.headers.get("strict-transport-security")).toBe("max-age=31536000");
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex");
     }
     expect((await call(h, "HEAD", `https://${SHORT}${path}`)).status).toBe(200);
-    expect((await call(h, "POST", `https://${SHORT}${path}`)).status).toBe(405);
+    const post = await call(h, "POST", `https://${SHORT}${path}`);
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
     expect(h.visits.points).toHaveLength(0);
   });
 
@@ -152,7 +155,8 @@ describe("the association files", () => {
   it("keep a suspended app, whose links still redirect", async () => {
     await add("alpha", IOS);
     await add("alpha", DROID);
-    await change("PATCH", "alpha", { suspended: true });
+    expect((await change("PATCH", "alpha", { suspended: true })).status).toBe(200);
+    expect(await env.DB.prepare("SELECT suspended_at FROM apps WHERE id = 'alpha'").first("suspended_at")).not.toBeNull();
     expect(await (await file(APPLE)).text()).toContain(IOS.identifier);
     expect(await (await file(ANDROID)).text()).toContain(DROID.identifier);
   });
@@ -162,6 +166,7 @@ describe("the association files", () => {
       const res = await call(h, "GET", `https://${SHORT}${path}`, { env: { DB: brokenD1 } });
       expect(res.status).toBe(503);
       expect(res.headers.get("retry-after")).toBe("60");
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
     }
   });
 
@@ -246,6 +251,18 @@ describe("changing mobile apps in the panel", () => {
     expect(res.status).toBe(409);
     expect((await body<{ detail: string }>(res)).detail).toContain("already in use");
     expect(await audits()).toHaveLength(1);
+  });
+
+  it("answers 404 once someone else has removed it, even if its identifier is in use again", async () => {
+    for (const [method, json] of [["DELETE", undefined], ["PATCH", { patterns: ["x"] }]] as const) {
+      await env.DB.prepare("DELETE FROM mobile_apps").run();
+      await add("alpha", IOS);
+      const id = (await rows())[0]?.id ?? "";
+      const replace = () => env.DB.prepare("UPDATE mobile_apps SET id = 'mob_another'").run();
+      expect((await raced(replace, method, `alpha/mobile/${id}`, json)).status, method).toBe(404);
+      expect((await rows()).map((r) => r.id)).toEqual(["mob_another"]);
+    }
+    expect((await audits()).map((x) => x.action)).toEqual(["mobile.add", "mobile.add"]);
   });
 
   it("writes nothing for a lost race or an administrator disabled meanwhile", async () => {
