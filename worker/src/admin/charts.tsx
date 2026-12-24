@@ -259,7 +259,7 @@ const Tally: FC<{ title: string; rows: Bucket[]; mono?: boolean; country?: boole
 };
 
 /** The visits: how many, by day, where from, then by referrer, device and browser. */
-export const StatsView: FC<{ stats: VisitStats | null; error: string | null }> = ({ stats, error }) => {
+export const StatsView: FC<{ stats: VisitStats | null; error: string | null; inApp: boolean }> = ({ stats, error, inApp }) => {
   if (!stats) {
     return (
       <Note icon="alert" tone="warn">
@@ -269,6 +269,11 @@ export const StatsView: FC<{ stats: VisitStats | null; error: string | null }> =
   }
   return (
     <div class="visits">
+      {inApp && (
+        <Note>
+          <p>Opens in your mobile app aren't counted here.</p>
+        </Note>
+      )}
       <Card id="visits-by-day" title="Visits by day">
         <div class="card-body">
           <p class="lede">

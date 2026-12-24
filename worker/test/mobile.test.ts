@@ -284,3 +284,28 @@ describe("changing mobile apps in the panel", () => {
     expect(await audits()).toHaveLength(1);
   });
 });
+
+describe("visit counts of an app with a mobile app", () => {
+  const NOTE = "Opens in your mobile app aren't counted here.";
+  const VISITS_SQL = { query: () => Promise.resolve({ data: [], meta: [], rows: 0 }) } as unknown as AnalyticsSQLBinding;
+  const html = async (path: string) => (await admin(h, OWNER, "GET", path)).text().then((t) => t.replaceAll("&#39;", "'"));
+  const link = async (json: Record<string, unknown>) => {
+    const res = await admin(h, OWNER, "POST", "/api/apps/alpha/links", { json: { url: "https://example.com/", ...json } });
+    return (await body<{ redirect: string }>(res)).redirect;
+  };
+
+  it("say that opens in it are missing, on the app and on the links it opens", async () => {
+    h.env.VISITS_SQL = VISITS_SQL;
+    const matching = await link({ slug: "ab3de" });
+    expect(await html("/apps/alpha/stats")).not.toContain(NOTE);
+    expect(await html(matching)).not.toContain(NOTE);
+    await add("alpha", IOS);
+    expect(await html("/apps/alpha/stats")).toContain(NOTE);
+    expect(await html(matching)).toContain(NOTE);
+    for (const other of [await link({ slug: "longer-one" }), await link({}), await link({ slug: "rooty", root: true })]) {
+      const page = await html(other);
+      expect(page).toContain("Visits by day");
+      expect(page).not.toContain(NOTE);
+    }
+  });
+});
