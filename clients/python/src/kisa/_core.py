@@ -225,6 +225,8 @@ def create_link(
     expires_at: _dt.datetime | str | None,
     note: str | None,
     sealed: bool,
+    ios_url: str | None,
+    android_url: str | None,
 ) -> Call[CreateResult]:
     body: dict[str, object] = {"url": url}
     if slug is not None:
@@ -235,6 +237,10 @@ def create_link(
         body["note"] = note
     if sealed:
         body["sealed"] = True
+    if ios_url is not None:
+        body["ios_url"] = ios_url
+    if android_url is not None:
+        body["android_url"] = android_url
     return Call("POST", "/v1/links", _parse_create, body=body)
 
 
@@ -273,6 +279,8 @@ def update_link(
     url: str | Unset,
     expires_at: _dt.datetime | str | Unset | None,
     note: str | Unset | None,
+    ios_url: str | Unset | None,
+    android_url: str | Unset | None,
 ) -> Call[Link]:
     path = f"/v1/links/{segment(link_id, 'link_id')}"
     body: dict[str, object] = {}
@@ -285,6 +293,10 @@ def update_link(
         body["expires_at"] = None if expires_at is None else timestamp(expires_at, "expires_at")
     if not isinstance(note, Unset):
         body["note"] = note
+    if not isinstance(ios_url, Unset):
+        body["ios_url"] = ios_url
+    if not isinstance(android_url, Unset):
+        body["android_url"] = android_url
     return Call("PATCH", path, _json((200,), Link.from_json), body=body)
 
 

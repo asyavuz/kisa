@@ -11,6 +11,8 @@ export interface LinkView {
   short_url: string | null;
   url: string | null;
   origin: string;
+  ios_url: string | null;
+  android_url: string | null;
   expires_at: string | null;
   note: string | null;
   created_at: string;
@@ -22,7 +24,7 @@ export function iso(ms: number | null): string | null {
 }
 
 /**
- * Sealed links reveal slug, short URL and URL only when `reveal` is true,
+ * Sealed links reveal slug, short URL and every destination only when `reveal` is true,
  * which is only the answer to the create call itself.
  */
 export function linkView(row: LinkRow, shortHost: string, reveal = false): LinkView {
@@ -35,6 +37,8 @@ export function linkView(row: LinkRow, shortHost: string, reveal = false): LinkV
     short_url: show ? `https://${shortHost}/${row.path}` : null,
     url: show ? row.url : null,
     origin: row.origin,
+    ios_url: show ? row.ios_url : null,
+    android_url: show ? row.android_url : null,
     expires_at: iso(row.expires_at),
     note: row.note,
     created_at: iso(row.created_at) ?? "",

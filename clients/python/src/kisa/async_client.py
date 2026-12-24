@@ -120,9 +120,13 @@ class AsyncKisaClient:
         expires_at: _dt.datetime | str | None = None,
         note: str | None = None,
         sealed: bool = False,
+        ios_url: str | None = None,
+        android_url: str | None = None,
     ) -> CreateResult:
         """Creates a link, or returns the identical one. See :meth:`KisaClient.create_link`."""
-        return await self._send(_core.create_link(url, slug, expires_at, note, sealed))
+        return await self._send(
+            _core.create_link(url, slug, expires_at, note, sealed, ios_url, android_url)
+        )
 
     async def create_links(self, items: Sequence[CreateLinkInput]) -> list[BatchResult]:
         """Creates 1 to 20 links in one request. See :meth:`KisaClient.create_links`."""
@@ -163,9 +167,13 @@ class AsyncKisaClient:
         url: str | Unset = UNSET,
         expires_at: _dt.datetime | str | Unset | None = UNSET,
         note: str | Unset | None = UNSET,
+        ios_url: str | Unset | None = UNSET,
+        android_url: str | Unset | None = UNSET,
     ) -> Link:
         """Changes a link's URL, expiry or note. See :meth:`KisaClient.update_link`."""
-        return await self._send(_core.update_link(link_id, url, expires_at, note))
+        return await self._send(
+            _core.update_link(link_id, url, expires_at, note, ios_url, android_url)
+        )
 
     async def delete_link(self, link_id: str) -> None:
         """Deletes a link; it stops redirecting at once."""

@@ -84,6 +84,8 @@ function parseDetail(detail: string): Fields | null {
 /** Readable names for the fields audit details record. Others are shown as they are stored. */
 const FIELD_NAMES: Record<string, string> = {
   allowed_hosts: "Allowed hosts",
+  android_origin: "Android origin",
+  android_url: "Android destination",
   analytics: "Record visits",
   app_id: "App",
   email: "Email",
@@ -93,6 +95,8 @@ const FIELD_NAMES: Record<string, string> = {
   from: "From",
   identifier: "Mobile app",
   ids: "Links",
+  ios_origin: "iPhone origin",
+  ios_url: "iPhone destination",
   label: "Label",
   name: "Name",
   note: "Note",
@@ -103,12 +107,13 @@ const FIELD_NAMES: Record<string, string> = {
   replaces: "Replaces key",
   role: "Role",
   sealed: "Sealed",
+  store_url: "Store page",
   to: "To",
   url: "Destination",
 };
 
 /** The order fields are listed in; any others follow in the order they were recorded. */
-const FIELD_ORDER = ["name", "label", "path", "url", "app_id", "expires_at", "note"];
+const FIELD_ORDER = ["name", "label", "path", "url", "ios_url", "android_url", "app_id", "expires_at", "note"];
 const rank = (k: string): number => {
   const i = FIELD_ORDER.indexOf(k);
   return i === -1 ? FIELD_ORDER.length : i;
@@ -117,7 +122,7 @@ const rank = (k: string): number => {
 /** Fields left out of the summary because the entry already shows them; "All fields" still has them. */
 function summarised(d: Fields, target: string | null): [string, unknown][] {
   const shown = Object.entries(d).filter(([k, v]) => {
-    if (v === null || v === undefined || k === "kind" || k === "url_sha256") return false;
+    if (v === null || v === undefined || k === "kind" || k.endsWith("url_sha256")) return false;
     if (k === "id") return !(typeof v === "string" && v === target);
     if (k === "origin") return !("url" in d);
     if (k === "sealed") return v === true;
@@ -130,7 +135,7 @@ const FieldValue: FC<{ name: string; value: unknown }> = ({ name, value }) => {
   if (typeof value === "number" && name.endsWith("_at")) return <Time ms={value} />;
   if (typeof value === "boolean") return <span>{value ? "Yes" : "No"}</span>;
   if (value === null || value === undefined) return <span class="soft">–</span>;
-  if (name === "url" && typeof value === "string") return <Url url={value} />;
+  if ((name === "url" || name.endsWith("_url")) && typeof value === "string") return <Url url={value} />;
   if (name === "path" && typeof value === "string") return <span class="lit">/{value}</span>;
   return <span class="lit">{detailText(value)}</span>;
 };

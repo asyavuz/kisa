@@ -53,6 +53,8 @@ def expected_link(**overrides: Any) -> Link:
         "slug": "a1b2",
         "short_url": "https://s.example.test/k/a1b2",
         "url": "https://example.com/l/a1b2",
+        "ios_url": "https://apps.apple.com/app/id1",
+        "android_url": None,
         "origin": "https://example.com",
         "expires_at": None,
         "note": "Living room, shelf A",

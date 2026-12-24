@@ -15,12 +15,13 @@ import { keyMatches, parseKeyId } from "../lib/keys";
 import { normaliseSlug, SEALED_MIN_SLUG } from "../lib/paths";
 import { ApiError, problem, problemBody, STATUS, type ErrorCode } from "../lib/problem";
 import { parseTimestamp } from "../lib/time";
-import { checkDestination, formatAllowEntry, loadAllowList, parseOrigin, urlAllowed, type AllowEntry } from "../lib/urls";
+import { checkDestination, formatAllowEntry, loadAllowList, parseOrigin, urlAllowed, type AllowEntry, type Destination } from "../lib/urls";
 import type { Deps } from "../deps";
 import { VERSION } from "../version";
 
 const BODY_LIMIT = 16 * 1024;
-const BATCH_BODY_LIMIT = 64 * 1024;
+/** Room for 20 links with three URLs of 2,048 characters and a note each. */
+const BATCH_BODY_LIMIT = 160 * 1024;
 const BATCH_MAX = 20;
 const LAST_USED_EVERY = 5 * 60_000;
 const LINK_ID_RE = /^lnk_[a-z2-7]{12}$/;
@@ -95,10 +96,32 @@ function parseSlug(v: unknown): string | null {
   return slug;
 }
 
-/** Validates a create body: fields first, then the destination host. */
+const URL_FIELDS = ["url", "ios_url", "android_url"] as const;
+type UrlField = (typeof URL_FIELDS)[number];
+
+/**
+ * The destinations among `fields`, each null where the body clears it or leaves it out. The shape of
+ * every one is checked before the host of any (decisions §4, the order of checks).
+ */
+function parseDestinations(raw: Record<string, unknown>, fields: readonly UrlField[], cfg: Config, allow: AllowEntry[]): Record<UrlField, Destination | null> {
+  const out: Record<UrlField, Destination | null> = { url: null, ios_url: null, android_url: null };
+  const given = fields.filter((f) => f === "url" || (raw[f] !== undefined && raw[f] !== null));
+  for (const field of given) {
+    const dest = checkDestination(raw[field], cfg.ownHosts, null);
+    if (!dest.ok) throw new ApiError("invalid_request", `${field} must be an absolute https URL with a DNS host name, at most 2,048 characters`);
+    out[field] = dest.value;
+  }
+  for (const field of given) {
+    if (checkDestination(raw[field], cfg.ownHosts, allow).ok) continue;
+    throw field === "url" ? new ApiError("host_not_allowed") : new ApiError("host_not_allowed", `This key isn't allowed to link to the host of ${field}`);
+  }
+  return out;
+}
+
+/** Validates a create body: fields first, then the destination hosts. */
 export function parseCreate(raw: unknown, cfg: Config, app: AppRow, allow: AllowEntry[]): CreateInput {
   if (!isObject(raw)) throw new ApiError("invalid_request", "The body must be a JSON object");
-  onlyFields(raw, ["url", "slug", "expires_at", "note", "sealed"]);
+  onlyFields(raw, ["url", "ios_url", "android_url", "slug", "expires_at", "note", "sealed"]);
   const slug = parseSlug(raw.slug);
   const expiresAt = parseExpiry(raw.expires_at);
   const note = parseNote(raw.note);
@@ -107,13 +130,9 @@ export function parseCreate(raw: unknown, cfg: Config, app: AppRow, allow: Allow
   if (sealed && (slug === null || slug.length < SEALED_MIN_SLUG)) {
     throw new ApiError("invalid_request", `A sealed link needs a random slug of at least ${SEALED_MIN_SLUG} characters`);
   }
-  const dest = checkDestination(raw.url, cfg.ownHosts, allow);
-  if (!dest.ok) {
-    throw dest.reason === "host_not_allowed"
-      ? new ApiError("host_not_allowed")
-      : new ApiError("invalid_request", "url must be an absolute https URL with a DNS host name, at most 2,048 characters");
-  }
-  return { dest: dest.value, kind: slug === null ? "generated" : "chosen", path: slug === null ? null : `${app.prefix}/${slug}`, expiresAt, note, sealed };
+  const { url: dest, ios_url: ios, android_url: android } = parseDestinations(raw, URL_FIELDS, cfg, allow);
+  if (dest === null) throw new ApiError("invalid_request", "url is required");
+  return { dest, ios, android, kind: slug === null ? "generated" : "chosen", path: slug === null ? null : `${app.prefix}/${slug}`, expiresAt, note, sealed };
 }
 
 interface Rendered {
@@ -121,7 +140,7 @@ interface Rendered {
   body: unknown;
 }
 
-/** `reveal`: only the single create's own answer shows a sealed link's slug, short URL and URL (decisions §4). */
+/** `reveal`: only the single create's own answer shows a sealed link's slug, short URL and destinations (decisions §4). */
 function renderCreate(outcome: CreateOutcome, cfg: Config, reveal: boolean): Rendered {
   switch (outcome.kind) {
     case "created":
@@ -221,6 +240,12 @@ async function ownLink(c: C, id: string): Promise<LinkRow> {
 function assertChangeable(c: C, row: LinkRow): void {
   if (row.kind === "root") throw new ApiError("forbidden", "Root slugs are managed by administrators");
   if (!urlAllowed(c.get("allow"), row.url)) throw new ApiError("forbidden");
+}
+
+/** A new destination for a phone, or null to clear it: a key may replace only one whose host it may link to. */
+function replacing(c: C, current: string | null, next: Destination | null): Destination | null {
+  if (current !== null && !urlAllowed(c.get("allow"), current)) throw new ApiError("forbidden", "This key isn't allowed to change that destination");
+  return next;
 }
 
 function changeError(code: ErrorCode, detail?: string): never {
@@ -345,18 +370,16 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
     const body = await readJson(c, BODY_LIMIT);
     const row = await ownLink(c, c.req.param("id"));
     if (!isObject(body)) throw new ApiError("invalid_request", "The body must be a JSON object");
-    onlyFields(body, ["url", "expires_at", "note"]);
+    onlyFields(body, ["url", "ios_url", "android_url", "expires_at", "note"]);
     assertChangeable(c, row);
     const changes: Parameters<typeof updateLink>[3] = {};
     if (body.expires_at !== undefined) changes.expiresAt = parseExpiry(body.expires_at);
     if (body.note !== undefined) changes.note = parseNote(body.note);
-    if (body.url !== undefined) {
-      const dest = checkDestination(body.url, c.get("cfg").ownHosts, c.get("allow"));
-      if (!dest.ok) {
-        throw dest.reason === "host_not_allowed" ? new ApiError("host_not_allowed") : new ApiError("invalid_request", "url must be an absolute https URL with a DNS host name, at most 2,048 characters");
-      }
-      changes.dest = dest.value;
-    }
+    const sent = URL_FIELDS.filter((f) => body[f] !== undefined);
+    const dests = parseDestinations(body, sent, c.get("cfg"), c.get("allow"));
+    if (dests.url !== null) changes.dest = dests.url;
+    if (sent.includes("ios_url")) changes.ios = replacing(c, row.ios_url, dests.ios_url);
+    if (sent.includes("android_url")) changes.android = replacing(c, row.android_url, dests.android_url);
     const out = await updateLink(c.get("db"), c.get("actor"), row, changes, c.get("now"));
     if (out.kind === "error") changeError(out.code, out.detail);
     if (out.kind === "deleted") changeError("internal");
@@ -366,6 +389,8 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
   api.delete(LINK, async (c) => {
     const row = await ownLink(c, c.req.param("id"));
     assertChangeable(c, row);
+    // A delete takes every destination away, so each must be one the key may change.
+    for (const url of [row.ios_url, row.android_url]) replacing(c, url, null);
     const out = await deleteLink(c.get("db"), c.get("actor"), row, c.get("now"));
     if (out.kind === "error") changeError(out.code, out.detail);
     return c.body(null, 204);

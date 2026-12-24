@@ -51,6 +51,11 @@ export function parsePatterns(raw: unknown): string[] | null {
   });
 }
 
+/** Whether a slug, in lower case, has a pattern's shape. */
+export function matchesPattern(pattern: string, slug: string): boolean {
+  return pattern.length === slug.length && Array.from(pattern).every((c, i) => c === "?" || c === slug[i]);
+}
+
 /** SHA-256 certificate fingerprints, as Android writes them: upper case, with colons. */
 export function parseFingerprints(raw: unknown): string[] | null {
   return parseList(raw, MAX_FINGERPRINTS, (s) => {

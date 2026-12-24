@@ -242,7 +242,15 @@ def test_batch_errors_can_carry_the_existing_link(spec: Schema) -> None:
 CALLS: list[tuple[_core.Call[Any], str, str]] = [
     (_core.me(), "GET", "/v1/me"),
     (
-        _core.create_link("https://example.com/", SLUG, "2027-01-01T00:00:00Z", "n", True),
+        _core.create_link(
+            "https://example.com/",
+            SLUG,
+            "2027-01-01T00:00:00Z",
+            "n",
+            True,
+            "https://example.com/ios",
+            "https://example.com/android",
+        ),
         "POST",
         "/v1/links",
     ),
@@ -250,7 +258,13 @@ CALLS: list[tuple[_core.Call[Any], str, str]] = [
     (_core.list_links(10, "c", "https://example.com"), "GET", "/v1/links"),
     (_core.get_link(LINK_ID), "GET", "/v1/links/{id}"),
     (_core.get_link_by_slug(SLUG), "GET", "/v1/links/by-slug/{slug}"),
-    (_core.update_link(LINK_ID, "https://example.com/", None, None), "PATCH", "/v1/links/{id}"),
+    (
+        _core.update_link(
+            LINK_ID, "https://example.com/", None, None, "https://example.com/ios", None
+        ),
+        "PATCH",
+        "/v1/links/{id}",
+    ),
     (_core.delete_link(LINK_ID), "DELETE", "/v1/links/{id}"),
     (
         _core.rewrite_origin("https://a.example", "https://b.example", LINK_ID),

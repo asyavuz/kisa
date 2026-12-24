@@ -32,7 +32,11 @@ agreement first.
 
 - **Mobile apps.** An app's settings name the iPhone and Android apps that open
   its links (section 2, "Mobile apps"). It is general: nothing in it is
-  specific to one app. The plan and its review are in
+  specific to one app.
+- **Device destinations.** A link can send iPhone and Android visitors
+  elsewhere, and a mobile app can have a store page for those who don't have it
+  (section 2, "Device destinations"). The store page is set once, for the app's
+  slug patterns, not on every link. The plan and its review are in
   [plans/2026-12-24-mobile-apps.md](plans/2026-12-24-mobile-apps.md).
 
 ## 1. Architecture
@@ -161,6 +165,30 @@ match:
   per-visitor limit inside the Worker can't stop requests from counting against
   the daily cap.
 
+### Device destinations
+
+Where a live link leads depends on the visitor's phone, by its user agent:
+
+| Visitor | Goes to the first that is set |
+| ------- | ----------------------------- |
+| iPhone, iPod, or an iPad that says it is one | the link's `ios_url`; the store page of an iPhone app whose patterns match; `url` |
+| Android phone or tablet | the link's `android_url`; the store page of an Android app whose patterns match; `url` |
+| Everyone else, bots and link previews included | `url` |
+
+- **The store page** belongs to a mobile app (below) and is optional. An app
+  whose links work only in it sets one. An app whose links also work in a
+  browser leaves it empty, and then visitors without the app get the web page.
+  If several apps match, the oldest with a store page wins.
+- **Chosen slugs only**, for store pages, as for patterns. A link's own
+  destinations work for every kind.
+- **Most iPads** ask for desktop sites, look like a Mac and get `url`. Windows
+  Phone names both systems in its user agent and also gets `url`.
+- **A store doesn't pass the link on.** After installing the app, the visitor
+  has to open the link again.
+- **With the app installed**, a link opened inside a browser, such as one typed
+  in, still reaches Kısa, and so the store page.
+- The user agent can be forged. Nothing secret depends on it.
+
 ### Mobile apps
 
 A phone opens an app from a link only if the link's own host names that app in a
@@ -179,7 +207,8 @@ through a redirect, and then opens matching links **without asking Kısa**.
     belongs to one app of the installation, because Android reads one
     declaration of an app per site;
   - for Android, 1 to 5 SHA-256 certificate fingerprints;
-  - 1 to 10 slug patterns.
+  - 1 to 10 slug patterns;
+  - optionally a store page ("Device destinations", below).
 - **Patterns** are written without the prefix, which Kısa adds, so one app can
   never claim another's links. They hold letters, digits, `-` and `?`, which is
   any one character. `*` is refused, and so is a pattern of more than 25
@@ -207,8 +236,8 @@ through a redirect, and then opens matching links **without asking Kısa**.
 
 ### Destination URLs
 
-The same checks apply to every destination, whether it comes from an app or an
-administrator.
+The same checks apply to every destination (`url`, `ios_url`, `android_url` and
+a mobile app's store page), whether it comes from an app or an administrator.
 
 - **Raw input:** rejected if it contains control characters, `DEL`, spaces or
   `\`, or is over **2,048 characters**. Then it is parsed as a WHATWG URL, and
@@ -266,8 +295,8 @@ administrator.
 | Action | Allowed when |
 | ------ | ------------ |
 | Read (list, get, by-slug, stats) | The link belongs to the key's app. Sealed links show only limited fields (section 4) |
-| Create | The destination host is allowed for the key |
-| Change (`PATCH`, `DELETE`, `rewrite-origin`) | All of the following: the link belongs to the key's app; its **current** host is allowed for the key; any **new** host is allowed for the key; and the link is not a root slug. Root slugs are read-only for keys |
+| Create | The host of every destination is allowed for the key |
+| Change (`PATCH`, `DELETE`, `rewrite-origin`) | All of the following: the link belongs to the key's app; its **current** host is allowed for the key; any **new** host is allowed for the key; and the link is not a root slug. Root slugs are read-only for keys. The current host is that of `url`; to replace or clear a device destination, its own current host must be allowed too, and to delete a link, that of every destination. A key can so never undo what an administrator set elsewhere |
 | Anything | The app is not suspended. A suspended app's keys get `403 app_suspended`, but its links keep redirecting |
 
 ### Key authentication
@@ -341,6 +370,8 @@ sealed slug one character at a time.
   "slug": "a1b2",
   "short_url": "https://short.example/k/a1b2",
   "url": "https://photos.example.com/l/a1b2",
+  "ios_url": null,
+  "android_url": null,
   "origin": "https://photos.example.com",
   "expires_at": null,
   "note": "Living room, shelf A",
@@ -350,37 +381,40 @@ sealed slug one character at a time.
 ```
 
 - `kind` is `generated`, `chosen` or `root`.
+- `ios_url` and `android_url` are where those visitors go instead (section 2), or
+  `null`. `origin` is always that of `url`, and so is the list's origin filter.
 - **Sealed links** are for share links, where both the short URL and the
   destination grant access.
   - Set `sealed: true` at creation; it never changes. A sealed link needs a
     **chosen slug of at least 26 characters**, which the README says must be
     random.
   - Only the answer to the create call itself (`201`, or an idempotent `200`)
-    contains `slug`, `short_url` and `url`. Every other answer sets those three
-    fields to `null`, and keeps `origin`, `expires_at`, `note` and the
+    contains `slug`, `short_url`, `url`, `ios_url` and `android_url`. Every
+    other answer sets those fields to `null`, and keeps `origin`, `expires_at`, `note` and the
     timestamps. That covers get, list, by-slug, `PATCH`, the existing link in a
     `409`, and batch results.
   - The admin panel shows the same limited view.
-  - The audit log stores only the origin and a SHA-256 hash of the URL, never
-    the path or the URL.
+  - The audit log stores only the origin and a SHA-256 hash of each
+    destination, never the path or a URL.
   - D1 still holds both, because the redirect needs them. Anyone with access to
     the database can read them, and the README says so.
 
 ### Create: `POST /v1/links`
 
 ```json
-{ "url": "https://…", "slug": "a1b2", "expires_at": "2027-01-12T00:00:00Z", "note": "…", "sealed": false }
+{ "url": "https://…", "ios_url": null, "android_url": null, "slug": "a1b2", "expires_at": "2027-01-12T00:00:00Z", "note": "…", "sealed": false }
 ```
 
 - **Fields:**
-  - `url` is required.
+  - `url` is required. `ios_url` and `android_url` are optional, and follow the
+    same rules.
   - `slug`, if given, must match `^[A-Za-z0-9-]{1,64}$` and is then lower-cased.
   - `note` is at most 500 characters.
   - `sealed` defaults to `false`, and requires a slug of at least 26
     characters.
 - **The order of checks:**
   1. Shape: the fields above.
-  2. Host: `403 host_not_allowed`.
+  2. Host, of every destination: `403 host_not_allowed`.
   3. Idempotent match: `200` with the existing link.
   4. For a new link only: `expires_at` must be at least 60 s in the future.
      Because this comes after step 3, a retry after a timeout always gets `200`.
@@ -389,12 +423,12 @@ sealed slug one character at a time.
   | Situation | Answer |
   | --------- | ------ |
   | The path is free, retired by this app, or live with no link | `201` |
-  | A live link of this app with the same `url`, the same `expires_at` and the same `sealed` | `200`, unchanged. `note` is not compared, and the existing note is kept |
+  | A live link of this app with the same `url`, `ios_url` and `android_url`, the same `expires_at` and the same `sealed` | `200`, unchanged. `note` is not compared, and the existing note is kept |
   | A live link of this app with anything else different, or an expired one | `409 slug_taken`, with the existing link in the body (the limited view if it is sealed). Use `PATCH` to change or extend it |
 
 - **Without `slug` and without `expires_at`** (a permanent generated link):
-  idempotent by URL. If the app already has a permanent generated link to the
-  same normalised URL, the answer is `200` with that link; otherwise `201`.
+  idempotent by its destinations. If the app already has a permanent generated link to the
+  same normalised destinations, the answer is `200` with that link; otherwise `201`.
   - A unique partial index enforces this, so concurrent creates can't
     duplicate a link.
 - **Without `slug` but with `expires_at`:** always a new link, `201`.
@@ -429,14 +463,14 @@ sealed slug one character at a time.
 
 ### Update: `PATCH /v1/links/{id}`
 
-- **Fields:** `url`, `expires_at` (`null` clears it; a new expiry must be at
+- **Fields:** `url`, `ios_url` and `android_url` (`null` clears them), `expires_at` (`null` clears it; a new expiry must be at
   least 60 s in the future, but resending the current one is allowed) and
   `note`. The checks in section 3 apply.
 - **Conditional write:** the `UPDATE` only applies if the link's `version` is
   the one that was read. If it isn't, the answer is `409 edit_conflict`; read it
   and try again.
 - **Duplicate URLs:** if the change would give the app two permanent generated
-  links with the same URL, the answer is `409 url_taken`.
+  links with the same destinations, the answer is `409 url_taken`.
 - **Audit:** the audit log records the old and new values (sealed: origin and
   URL hash only).
 
@@ -447,7 +481,9 @@ sealed slug one character at a time.
   - Both `from` and `to` must be bare origins (scheme, host, optional port).
   - Both must be allowed for the key, and they must differ.
 - **Matching:** links match on the stored `origin` column by exact equality,
-  never with `LIKE`. Only the origin is replaced; path, query and fragment are
+  never with `LIKE`. The same goes for `ios_url` and `android_url`, whose origins
+  are stored too: a link is taken if any of the three matches, whatever host the
+  others are on, and each that matches moves. Only the origin is replaced; path, query and fragment are
   kept. Root slugs are left alone.
 - **Sealed links move too**, so that share links keep working when an app
   moves host. Their path and query, which may carry the secret, then go to the
@@ -465,8 +501,8 @@ sealed slug one character at a time.
   the links this call moved, which are also the ones its audit row lists. A
   link deleted meanwhile is neither updated nor skipped.
 - **Skips:** a link is skipped with reason `url_taken` if moving it would break
-  the rule of one permanent generated link per URL, or `too_long` if the new URL
-  would exceed 2,048 characters. Skipped links keep their old origin, and an
+  the rule of one permanent generated link per set of destinations, or `too_long`
+  if a new URL would exceed 2,048 characters. It is skipped whole. Skipped links keep their old origin, and an
   administrator can fix them.
 - **How it runs:** one `UPDATE OR IGNORE` over a subquery that selects the page.
   No link IDs are bound as parameters. One audit row, built in SQL from the
@@ -600,6 +636,10 @@ CREATE TABLE links (                       -- a deleted link's row is removed; i
   sealed     INTEGER NOT NULL DEFAULT 0,
   url        TEXT NOT NULL CHECK (length(url) <= 2048),
   origin     TEXT NOT NULL,                -- scheme://host[:port] of url
+  ios_url        TEXT,                     -- for iPhone visitors (0005); the same length check
+  ios_origin     TEXT,
+  android_url    TEXT,                     -- for Android visitors (0005); the same length check
+  android_origin TEXT,
   expires_at INTEGER,
   note       TEXT CHECK (note IS NULL OR length(note) <= 500),
   version    INTEGER NOT NULL DEFAULT 1,   -- bumped on every change; used by conditional writes
@@ -612,8 +652,10 @@ CREATE TABLE links (                       -- a deleted link's row is removed; i
 CREATE INDEX links_app_created ON links (app_id, created_at, id);          -- newest first, scanned in reverse
 CREATE INDEX links_app_origin  ON links (app_id, origin, created_at, id);  -- origin filter
 CREATE INDEX links_app_origin_id ON links (app_id, origin, id);            -- rewrite, in ID order (0002)
-CREATE UNIQUE INDEX links_app_url_permanent
-  ON links (app_id, url) WHERE kind = 'generated' AND expires_at IS NULL;
+CREATE INDEX links_app_ios_origin     ON links (app_id, ios_origin, id)     WHERE ios_origin IS NOT NULL;     -- rewrite (0005)
+CREATE INDEX links_app_android_origin ON links (app_id, android_origin, id) WHERE android_origin IS NOT NULL; -- rewrite (0005)
+CREATE UNIQUE INDEX links_app_urls_permanent                               -- replaces links_app_url_permanent (0005)
+  ON links (app_id, url, COALESCE(ios_url, ''), COALESCE(android_url, '')) WHERE kind = 'generated' AND expires_at IS NULL;
 
 CREATE TABLE admins (
   id          TEXT PRIMARY KEY,            -- 'adm_' + 12 random base32 characters
@@ -631,6 +673,7 @@ CREATE TABLE mobile_apps (                 -- the apps that open an app's links 
   identifier   TEXT NOT NULL,              -- 'TEAMID.bundle.id', or the package name
   fingerprints TEXT NOT NULL,              -- JSON array; '[]' for ios
   patterns     TEXT NOT NULL,              -- JSON array, at least one entry
+  store_url    TEXT,                       -- where phones without the app go (0005); at most 2,048 characters
   version      INTEGER NOT NULL DEFAULT 1, -- bumped on every change; used by conditional writes
   created_at   INTEGER NOT NULL,
   created_by   TEXT NOT NULL,              -- admin id
@@ -919,7 +962,9 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 - **Links:**
   - list per app (newest first, or filtered by origin);
   - find by exact slug or ID;
-  - create, edit and delete for any app, including root slugs.
+  - create, edit and delete for any app, including root slugs;
+  - optional URLs for iPhone and Android. A sealed link's are never put in the
+    page: an empty field keeps the current one, and a box removes it.
 
   Sealed links show the limited view.
 - **Analytics:** an overview per app and a view per link, with the unverified
@@ -944,7 +989,7 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 | ----- | ----- |
 | Requests per key | 120 a minute (`RL_KEY`) |
 | Heavy calls per key: batch (up to 20), rewrite (up to 200), stats | 10 a minute (`RL_HEAVY`) |
-| Request body | 16 KiB; 64 KiB for a batch and in the admin panel. Reading stops at the limit, with or without `Content-Length` |
+| Request body | 16 KiB; 160 KiB for a batch, room for 20 links with three URLs each; 64 KiB in the admin panel. Reading stops at the limit, with or without `Content-Length` |
 
 - **Rate limits:** Cloudflare applies them per location and approximately, over
   periods of 10 or 60 seconds. They stop abuse rather than act as exact quotas.
@@ -988,7 +1033,10 @@ The README documents each of these procedures.
 - **Deploy:**
   - D1 migrations are applied first, then the Worker is deployed.
   - Migrations only add things, so the previous Worker keeps running against
-    the new schema.
+    the new schema. (0005 replaces a unique index with a wider one, which the
+    previous Worker's writes fit too.)
+  - Once links have device destinations, a Worker from before 0005 ignores them,
+    and takes such a link for one without. Don't go back to one.
   - The Custom Domains must have no existing DNS record.
 - **Key rotation:** rotate in the panel, deploy the new key to the app, check
   its `last_used_at`, then revoke the old key.

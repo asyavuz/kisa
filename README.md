@@ -356,7 +356,11 @@ tells phones which apps may do that, and for which links.
      and later). A filter for all of `/k/` opens sealed links in the app too.
 
    Claim each host of `SHORT_HOST_ALIASES` as well, if you have any.
-4. Check what phones will read:
+4. If your links don't work without the app, set its **Store page**, such as
+   `https://apps.apple.com/app/id1234567890`. Phones without the app then go
+   there for every link that matches the patterns, with nothing to set on each
+   link. Leave it empty if the links also work in a browser.
+5. Check what phones will read:
 
    ```sh
    curl https://short.example/.well-known/apple-app-site-association
@@ -373,6 +377,25 @@ Good to know:
   counted as visits, and an expired or deleted link still opens the app, which
   has to handle a code it doesn't know.
 - Both files are public: anyone can see which mobile apps you serve.
+- A store doesn't pass the link on: after installing the app, people open the
+  link again.
+- With the app installed, a link opened inside a browser, such as one typed in,
+  can still lead to the store page.
+
+### Different destinations for iPhone and Android
+
+Any link can send iPhone and Android visitors somewhere other than its URL. Set
+the **iPhone URL** or **Android URL** when you create or edit it in the panel, or
+`ios_url` and `android_url` through the API. A phone goes to the first of these
+that is set:
+
+1. the link's own URL for that phone;
+2. the store page of a mobile app whose patterns match the link;
+3. the link's URL.
+
+Everyone else goes to the link's URL: computers, link previews, search engines,
+and most iPads, which present themselves as Macs. An API key needs every host
+among its allowed hosts, stores included.
 
 ## Operations
 
@@ -401,7 +424,9 @@ cd worker && npm run deploy
 
 Migrations run before the new Worker is deployed. They only add things, so the
 running Worker keeps working against the new schema in between. Read
-`CHANGELOG.md` before you upgrade. The admin panel and `GET /v1/me` show the
+`CHANGELOG.md` before you upgrade. Once links have URLs for iPhone or Android,
+don't go back to a Worker from before they existed: it ignores them, and its
+`rewrite-origin` leaves them behind. The admin panel and `GET /v1/me` show the
 version that is running.
 
 ### Versions

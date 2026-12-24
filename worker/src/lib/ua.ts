@@ -2,6 +2,7 @@
 // Every value here comes from the visitor and can be forged.
 
 import { parse } from "tldts";
+import type { Platform } from "./mobile";
 
 export type Device = "mobile" | "tablet" | "desktop" | "bot" | "other";
 export type Browser = "chrome" | "safari" | "firefox" | "edge" | "opera" | "samsung" | "other";
@@ -20,6 +21,17 @@ export function classifyDevice(ua: string | null): Device {
   if (/Mobi|iPhone|iPod|Android|Windows Phone/i.test(ua)) return "mobile";
   if (/Windows|Macintosh|X11|Linux|CrOS/i.test(ua)) return "desktop";
   return "other";
+}
+
+/**
+ * The phone system a visitor's own destination goes by, or null for everyone else: computers, bots
+ * and link previews. Windows Phone names both systems and is neither. An iPad that asks for desktop
+ * sites, as they do unless told otherwise, looks like a Mac.
+ */
+export function visitorPlatform(ua: string | null): Platform | null {
+  if (!ua || /Windows Phone/i.test(ua) || BOT_RES.some((re) => re.test(ua))) return null;
+  if (/iPhone|iPod|iPad/.test(ua)) return "ios";
+  return /Android/.test(ua) ? "android" : null;
 }
 
 export function classifyBrowser(ua: string | null): Browser {

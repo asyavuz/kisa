@@ -90,7 +90,11 @@ for await (const each of kisa.links({ origin: "https://example.com" })) {
 | `stats({ from, to, includeBots })` | `GET /v1/stats` |
 | `linkStats(id, { from, to, includeBots })` | `GET /v1/links/{id}/stats` |
 
-`updateLink` sends only the keys you pass. `null` clears `expires_at` or `note`:
+`createLink`, `createLinks` and `updateLink` also take `ios_url` and
+`android_url`: where visitors on those phones go instead of `url`, such as an
+app store. The key must be allowed to link to their hosts too.
+
+`updateLink` sends only the keys you pass. `null` clears any of them but `url`:
 
 ```ts
 await kisa.updateLink(link.id, { note: null }); // clears the note, leaves everything else
@@ -105,11 +109,11 @@ visits, so check `analytics` before reading the counts.
 lost connection:
 
 - **With a `slug`:** if the app already has a live link at that slug with the
-  same `url`, `expires_at` and `sealed`, you get that link back with
+  same `url`, `ios_url`, `android_url`, `expires_at` and `sealed`, you get that link back with
   `created: false` (HTTP 200). The note isn't compared, and the existing note
   is kept. Anything else is a `slug_taken` error.
 - **Without a `slug` or `expires_at`:** the app has at most one permanent
-  generated link per URL. Creating it again returns the existing link with
+  generated link per `url`, `ios_url` and `android_url`. Creating it again returns the existing link with
   `created: false`.
 - **Without a `slug` but with `expires_at`:** every call creates a new link.
   Repeating it after a timeout can leave you with two.
@@ -131,9 +135,9 @@ const { link } = await kisa.createLink({ url: shareUrl, slug, sealed: true });
 // Store link.short_url now: no later answer will show it.
 ```
 
-Only the answer to `createLink` shows a sealed link's `slug`, `short_url`
-and `url`. Repeating the same create also shows them, because you already know
-them. Every other answer sets those three fields to `null`: `getLink`,
+Only the answer to `createLink` shows a sealed link's `slug`, `short_url`,
+`url`, `ios_url` and `android_url`. Repeating the same create also shows them, because you already know
+them. Every other answer sets those fields to `null`: `getLink`,
 `getLinkBySlug`, `listLinks`, `updateLink`, the existing link in a
 `slug_taken` error, and `createLinks` results. So store the short URL when you
 create the link; for links made in a batch, build it from the slug you sent and

@@ -119,7 +119,7 @@ describe("restoring a deleted link", () => {
     const row = await env.DB.prepare("SELECT detail FROM audit_log WHERE id = ?").bind(auditId).first<{ detail: string }>();
     const d = JSON.parse(row!.detail) as { id: string; app_id: string; kind: LinkKind; path: string; url: string; origin: string; expires_at: number | null; note: string | null };
     const actor = { type: "admin" as const, adminId: "adm_owner0000000", email: "owner@example.com" };
-    const input = { id: d.id, app_id: d.app_id, kind: d.kind, path: d.path, url: d.url, origin: d.origin, expires_at: d.expires_at, note: d.note ?? null };
+    const input = { id: d.id, app_id: d.app_id, kind: d.kind, path: d.path, url: d.url, origin: d.origin, ios_url: null, ios_origin: null, android_url: null, android_origin: null, expires_at: d.expires_at, note: d.note ?? null };
     expect((await restoreLink(new Db(env.DB), actor, input, T0)).kind).toBe("created");
     expect((await restoreLink(new Db(env.DB), actor, input, T0)).kind).toBe("conflict");
     expect(await auditRows("link.restore")).toHaveLength(1);
@@ -158,7 +158,7 @@ describe("a generated link whose every slug collides", () => {
     const db = new Db(missing, 6);
     const dest = { href: "https://example.com/budget", origin: "https://example.com", host: "example.com" };
     const actor = { type: "key" as const, keyId: s.keyAId, appId: "alpha" };
-    const out = await createLink(db, actor, "alpha", { dest, kind: "generated", path: null, expiresAt: null, note: null, sealed: false }, T0);
+    const out = await createLink(db, actor, "alpha", { dest, ios: null, android: null, kind: "generated", path: null, expiresAt: null, note: null, sealed: false }, T0);
     expect(out).toMatchObject({ kind: "error", code: "unavailable" });
     expect(db.used).toBeLessThanOrEqual(6);
   });

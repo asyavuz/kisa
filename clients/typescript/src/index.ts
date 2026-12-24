@@ -20,6 +20,10 @@ export type LinkKind = "generated" | "chosen" | "root";
 export interface CreateLinkInput {
   /** An absolute http or https URL on one of the key's allowed hosts. At most 2,048 characters. */
   url: string;
+  /** Where iPhone visitors go instead of `url`, such as an app store. Its host must be allowed too. */
+  ios_url?: string | null;
+  /** Where Android visitors go instead of `url`. Its host must be allowed too. */
+  android_url?: string | null;
   /**
    * A chosen slug, placed under the app's prefix: 1 to 64 characters from `A-Z`, `a-z`, `0-9`
    * and `-`, stored in lower case. Omit (or null) for a generated slug.
@@ -29,7 +33,7 @@ export interface CreateLinkInput {
   expires_at?: string | null;
   /** At most 500 characters. */
   note?: string | null;
-  /** Hide the slug, short URL and URL from every later response. Needs a random slug of at least 26 characters. */
+  /** Hide the slug, short URL and destinations from every later response. Needs a random slug of at least 26 characters. */
   sealed?: boolean;
 }
 
@@ -39,6 +43,10 @@ export type CreateLink = CreateLinkInput;
 /** The body of `PATCH /v1/links/{id}` (schema `UpdateLink`). Only the fields present change. */
 export interface UpdateLinkInput {
   url?: string;
+  /** `null` clears it, so that iPhone visitors go to `url`. */
+  ios_url?: string | null;
+  /** `null` clears it, so that Android visitors go to `url`. */
+  android_url?: string | null;
   /** An RFC 3339 date-time; `null` clears the expiry. */
   expires_at?: string | null;
   /** `null` clears the note. */
@@ -59,7 +67,11 @@ export interface Link {
   short_url: string | null;
   /** Null for a sealed link, except in the response to its create call. */
   url: string | null;
-  /** The destination's scheme and host (and port), such as `https://example.com`. */
+  /** Where iPhone visitors go instead of `url`; null if nowhere else, and for a sealed link as `url` is. */
+  ios_url: string | null;
+  /** Where Android visitors go instead of `url`; null if nowhere else, and for a sealed link as `url` is. */
+  android_url: string | null;
+  /** The scheme and host (and port) of `url`, such as `https://example.com`. */
   origin: string;
   /** RFC 3339 date-times, as are `created_at` and `updated_at`. */
   expires_at: string | null;
@@ -346,7 +358,7 @@ export class KisaClient {
   async createLink(input: CreateLinkInput): Promise<{ link: Link; created: boolean }> {
     if (!isObject(input)) throw new TypeError("input must be an object");
     const reply = await this.#send({ method: "POST", path: "/v1/links", body: input, expect: [200, 201] });
-    return { link: this.#json(reply, isLink, "a link"), created: reply.status === 201 };
+    return { link: withDevices(this.#json(reply, isLink, "a link")), created: reply.status === 201 };
   }
 
   /**
@@ -358,7 +370,7 @@ export class KisaClient {
   async createLinks(inputs: CreateLinkInput[]): Promise<BatchResult[]> {
     if (!Array.isArray(inputs)) throw new TypeError("inputs must be an array");
     const reply = await this.#send({ method: "POST", path: "/v1/links/batch", body: { links: inputs } });
-    return this.#json(reply, isBatch, "batch results").results;
+    return this.#json(reply, isBatch, "batch results").results.map(batchWithDevices);
   }
 
   /** One page of the app's links, newest first. */
@@ -368,7 +380,8 @@ export class KisaClient {
       path: "/v1/links",
       query: { limit: params.limit, cursor: params.cursor, origin: params.origin },
     });
-    return this.#json(reply, isLinkPage, "a page of links");
+    const page = this.#json(reply, isLinkPage, "a page of links");
+    return { ...page, links: page.links.map(withDevices) };
   }
 
   /** Every link of the app, newest first, fetching pages as it goes. */
@@ -386,21 +399,21 @@ export class KisaClient {
   /** One of the app's links. A sealed link's slug, short URL and URL are null. */
   async getLink(id: string): Promise<Link> {
     const reply = await this.#send({ method: "GET", path: `/v1/links/${segment("id", id)}` });
-    return this.#json(reply, isLink, "a link");
+    return withDevices(this.#json(reply, isLink, "a link"));
   }
 
   /** One of the app's chosen-slug links, by its slug without the prefix (case-insensitive). */
   async getLinkBySlug(slug: string): Promise<Link> {
     const reply = await this.#send({ method: "GET", path: `/v1/links/by-slug/${segment("slug", slug)}` });
-    return this.#json(reply, isLink, "a link");
+    return withDevices(this.#json(reply, isLink, "a link"));
   }
 
-  /** Changes a link. Only the keys present are sent; `null` clears `expires_at` or `note`. */
+  /** Changes a link. Only the keys present are sent; `null` clears any but `url`. */
   async updateLink(id: string, changes: UpdateLinkInput): Promise<Link> {
     const path = `/v1/links/${segment("id", id)}`;
     if (!isObject(changes)) throw new TypeError("changes must be an object");
     const reply = await this.#send({ method: "PATCH", path, body: changes });
-    return this.#json(reply, isLink, "a link");
+    return withDevices(this.#json(reply, isLink, "a link"));
   }
 
   /** Deletes a link. It stops redirecting at once. */
@@ -520,7 +533,7 @@ export class KisaClient {
         title,
         detail: typeof body.detail === "string" ? body.detail : title,
         retryAfter,
-        link: isLink(body.link) ? body.link : null,
+        link: isLink(body.link) ? withDevices(body.link) : null,
         problem: body as unknown as Problem,
       });
     }
@@ -660,6 +673,17 @@ function redact(value: unknown, secret: string, depth = 0): unknown {
 
 function isLink(v: unknown): v is Link {
   return isObject(v) && typeof v.id === "string" && typeof v.sealed === "boolean";
+}
+
+/** A Worker older than device destinations leaves both fields out: they read as null. */
+function withDevices(link: Link): Link {
+  const sent: Partial<Link> = link;
+  return { ...link, ios_url: sent.ios_url ?? null, android_url: sent.android_url ?? null };
+}
+
+function batchWithDevices(r: BatchResult): BatchResult {
+  if ("link" in r) return isLink(r.link) ? { ...r, link: withDevices(r.link) } : r;
+  return isObject(r.error) && isLink(r.error.link) ? { ...r, error: { ...r.error, link: withDevices(r.error.link) } } : r;
 }
 
 function isLinkPage(v: unknown): v is LinkPage {

@@ -10,7 +10,7 @@
 import { randomFrom, SLUG_ALPHABET, newLinkId } from "../lib/encoding";
 import type { ErrorCode } from "../lib/problem";
 import { GENERATED_LENGTH } from "../lib/paths";
-import type { Destination } from "../lib/urls";
+import { MAX_URL_LENGTH, type Destination } from "../lib/urls";
 import { AUDIT_INSERT, linkDetail } from "./audit";
 import { DbUnavailable, type Db } from "./db";
 import { actorIdentity, actorTag, guard, type Actor, type Fragment, type LinkKind, type LinkRow } from "./types";
@@ -29,6 +29,9 @@ const QUERIES_PER_CREATE = QUERIES_PER_ATTEMPT + 1;
 
 export interface CreateInput {
   dest: Destination;
+  /** The destinations for iPhone and Android visitors; null for the same as `dest`. */
+  ios: Destination | null;
+  android: Destination | null;
   kind: LinkKind;
   /** The registry path: 'k/a1b2' for chosen, 'cv' for root; null for generated. */
   path: string | null;
@@ -74,8 +77,34 @@ export async function guardFailure(db: Db, actor: Actor): Promise<ErrorCode | nu
   return r?.disabled_at === null && r.holds === 1 ? null : "unauthorized";
 }
 
+/** A link's destinations, as its row holds them. */
+type Urls = Pick<LinkRow, "url" | "origin" | "ios_url" | "ios_origin" | "android_url" | "android_origin">;
+
+function urlsOf(input: Pick<CreateInput, "dest" | "ios" | "android">): Urls {
+  return {
+    url: input.dest.href,
+    origin: input.dest.origin,
+    ios_url: input.ios?.href ?? null,
+    ios_origin: input.ios?.origin ?? null,
+    android_url: input.android?.href ?? null,
+    android_origin: input.android?.origin ?? null,
+  };
+}
+
+function sameUrls(a: Urls, b: Urls): boolean {
+  return a.url === b.url && a.ios_url === b.ios_url && a.android_url === b.android_url;
+}
+
+/** An app's permanent generated link to these destinations: links_app_urls_permanent allows one. */
+function permanentTo(appId: string, urls: Pick<Urls, "url" | "ios_url" | "android_url">): Fragment {
+  return {
+    sql: "app_id = ? AND url = ? AND ios_url IS ? AND android_url IS ? AND kind = 'generated' AND expires_at IS NULL",
+    params: [appId, urls.url, urls.ios_url, urls.android_url],
+  };
+}
+
 function sameLink(row: LinkRow, input: CreateInput): boolean {
-  return row.url === input.dest.href && row.expires_at === input.expiresAt && (row.sealed === 1) === input.sealed;
+  return sameUrls(row, urlsOf(input)) && row.expires_at === input.expiresAt && (row.sealed === 1) === input.sealed;
 }
 
 function isLive(row: LinkRow, now: number): boolean {
@@ -90,14 +119,15 @@ function classify(row: LinkRow, input: CreateInput, now: number): CreateOutcome 
 function linkInsert(db: Db, actor: Actor, appId: string, id: string, path: string, input: CreateInput, now: number): D1PreparedStatement {
   const g = guard(actor);
   const tag = actorTag(actor);
+  const u = urlsOf(input);
   return db.stmt(
-    `INSERT INTO links (id, path, app_id, kind, sealed, url, origin, expires_at, note, version, created_by, updated_by, created_at, updated_at)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
+    `INSERT INTO links (id, path, app_id, kind, sealed, url, origin, ios_url, ios_origin, android_url, android_origin, expires_at, note, version, created_by, updated_by, created_at, updated_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?
      WHERE ${g.sql}
        AND EXISTS (SELECT 1 FROM paths WHERE path = ? AND app_id = ? AND kind = ? AND retired_at IS NULL)
        AND NOT EXISTS (SELECT 1 FROM links WHERE path = ?)
      ON CONFLICT DO NOTHING`,
-    id, path, appId, input.kind, input.sealed ? 1 : 0, input.dest.href, input.dest.origin, input.expiresAt, input.note, tag, tag, now, now,
+    id, path, appId, input.kind, input.sealed ? 1 : 0, u.url, u.origin, u.ios_url, u.ios_origin, u.android_url, u.android_origin, input.expiresAt, input.note, tag, tag, now, now,
     ...g.params,
     path, appId, input.kind,
     path,
@@ -161,7 +191,7 @@ async function createNamed(db: Db, actor: Actor, appId: string, input: CreateInp
 
   const id = newLinkId();
   const g = guard(actor);
-  const detail = await linkDetail({ id, app_id: appId, kind: input.kind, sealed: input.sealed ? 1 : 0, origin: input.dest.origin, path, url: input.dest.href, expires_at: input.expiresAt, note: input.note });
+  const detail = await linkDetail({ id, app_id: appId, kind: input.kind, sealed: input.sealed ? 1 : 0, path, ...urlsOf(input), expires_at: input.expiresAt, note: input.note });
   let row: LinkRow | null;
   try {
     row = await db.batchThenFirst<LinkRow>([
@@ -186,11 +216,9 @@ async function createNamed(db: Db, actor: Actor, appId: string, input: CreateInp
   return failed ? { kind: "error", code: failed } : CONFLICT;
 }
 
-async function findPermanent(db: Db, appId: string, url: string): Promise<LinkRow | null> {
-  return db.first<LinkRow>(
-    "SELECT * FROM links WHERE app_id = ? AND url = ? AND kind = 'generated' AND expires_at IS NULL",
-    appId, url,
-  );
+async function findPermanent(db: Db, appId: string, input: CreateInput): Promise<LinkRow | null> {
+  const same = permanentTo(appId, urlsOf(input));
+  return db.first<LinkRow>(`SELECT * FROM links WHERE ${same.sql}`, ...same.params);
 }
 
 /**
@@ -199,7 +227,7 @@ async function findPermanent(db: Db, appId: string, url: string): Promise<LinkRo
  */
 async function afterMiss(db: Db, actor: Actor, appId: string, input: CreateInput): Promise<CreateOutcome | null> {
   if (input.expiresAt === null) {
-    const raced = await findPermanent(db, appId, input.dest.href);
+    const raced = await findPermanent(db, appId, input);
     if (raced) return { kind: "existing", row: raced };
   }
   const failed = await guardFailure(db, actor);
@@ -223,7 +251,7 @@ async function committedAnyway(db: Db, id: string, error: unknown): Promise<Link
 async function createGenerated(db: Db, actor: Actor, appId: string, input: CreateInput, now: number): Promise<CreateOutcome> {
   const permanent = input.expiresAt === null;
   if (permanent) {
-    const existing = await findPermanent(db, appId, input.dest.href);
+    const existing = await findPermanent(db, appId, input);
     if (existing) return { kind: "existing", row: existing };
   }
   const early = tooSoon(input, now);
@@ -234,7 +262,7 @@ async function createGenerated(db: Db, actor: Actor, appId: string, input: Creat
     if (db.remaining() < QUERIES_PER_ATTEMPT) break;
     const path = randomFrom(SLUG_ALPHABET, GENERATED_LENGTH);
     const id = newLinkId();
-    const detail = await linkDetail({ id, app_id: appId, kind: "generated", sealed: input.sealed ? 1 : 0, origin: input.dest.origin, path, url: input.dest.href, expires_at: input.expiresAt, note: input.note });
+    const detail = await linkDetail({ id, app_id: appId, kind: "generated", sealed: input.sealed ? 1 : 0, path, ...urlsOf(input), expires_at: input.expiresAt, note: input.note });
     let row: LinkRow | null;
     try {
       row = await db.batchThenFirst<LinkRow>([
@@ -256,6 +284,9 @@ async function createGenerated(db: Db, actor: Actor, appId: string, input: Creat
 
 export interface LinkChanges {
   dest?: Destination;
+  /** undefined: unchanged; null: clear, so that these visitors go to `url`. */
+  ios?: Destination | null;
+  android?: Destination | null;
   /** undefined: unchanged; null: clear. */
   expiresAt?: number | null;
   note?: string | null;
@@ -267,32 +298,32 @@ export async function updateLink(db: Db, actor: Actor, current: LinkRow, changes
     ...current,
     url: changes.dest?.href ?? current.url,
     origin: changes.dest?.origin ?? current.origin,
+    ...(changes.ios === undefined ? {} : { ios_url: changes.ios?.href ?? null, ios_origin: changes.ios?.origin ?? null }),
+    ...(changes.android === undefined ? {} : { android_url: changes.android?.href ?? null, android_origin: changes.android?.origin ?? null }),
     expires_at: changes.expiresAt === undefined ? current.expires_at : changes.expiresAt,
     note: changes.note === undefined ? current.note : changes.note,
   };
-  if (next.url === current.url && next.expires_at === current.expires_at && next.note === current.note) {
+  if (sameUrls(next, current) && next.expires_at === current.expires_at && next.note === current.note) {
     return { kind: "unchanged", row: current };
   }
   // Only a new expiry must be in the future: resending the link's current one, with other changes, is fine.
   if (changes.expiresAt != null && changes.expiresAt !== current.expires_at && changes.expiresAt < now + MIN_EXPIRY_MS) {
     return { kind: "error", code: "invalid_request", detail: "expires_at must be at least 60 seconds in the future" };
   }
+  const same = permanentTo(current.app_id, next);
   const urlTaken = async (): Promise<boolean> =>
     next.kind === "generated" &&
     next.expires_at === null &&
-    (await db.first<{ id: string }>(
-      "SELECT id FROM links WHERE app_id = ? AND url = ? AND kind = 'generated' AND expires_at IS NULL AND id <> ?",
-      current.app_id, next.url, current.id,
-    )) !== null;
+    (await db.first<{ id: string }>(`SELECT id FROM links WHERE ${same.sql} AND id <> ?`, ...same.params, current.id)) !== null;
   if (await urlTaken()) return { kind: "error", code: "url_taken" };
 
   const g = guard(actor);
   const detail = { before: await linkDetail(current), after: await linkDetail(next) };
   const results = await db.batch([
     db.stmt(
-      `UPDATE OR IGNORE links SET url = ?, origin = ?, expires_at = ?, note = ?, version = version + 1, updated_at = ?, updated_by = ?
+      `UPDATE OR IGNORE links SET url = ?, origin = ?, ios_url = ?, ios_origin = ?, android_url = ?, android_origin = ?, expires_at = ?, note = ?, version = version + 1, updated_at = ?, updated_by = ?
        WHERE id = ? AND version = ? AND ${g.sql}`,
-      next.url, next.origin, next.expires_at, next.note, now, actorTag(actor), current.id, current.version, ...g.params,
+      next.url, next.origin, next.ios_url, next.ios_origin, next.android_url, next.android_origin, next.expires_at, next.note, now, actorTag(actor), current.id, current.version, ...g.params,
     ),
     // Straight after the UPDATE, changes() says whether this request's own UPDATE applied: an
     // identical PATCH that won the race leaves the same row, but not the same count.
@@ -354,19 +385,37 @@ export interface RewriteResult {
 }
 
 export const REWRITE_PAGE = 200;
-/** The page of a rewrite, between its first and last ID: app, after, last. */
-const REWRITE_RANGE = "app_id = ? AND kind <> 'root' AND id > ? AND id <= ?";
+
+/**
+ * The links of an app with a destination on `origin`, between two IDs. A union of three ranges, each
+ * read from its own index: an OR over the three columns could make D1 read every link of the app.
+ * Root slugs are left out.
+ */
+function onOrigin(appId: string, origin: string, after: string, last: string): Fragment {
+  const range = [appId, origin, after, last];
+  return {
+    sql: `SELECT id FROM links WHERE app_id = ? AND origin = ? AND kind <> 'root' AND id > ? AND id <= ?
+          UNION SELECT id FROM links WHERE app_id = ? AND ios_origin = ? AND kind <> 'root' AND id > ? AND id <= ?
+          UNION SELECT id FROM links WHERE app_id = ? AND android_origin = ? AND kind <> 'root' AND id > ? AND id <= ?`,
+    params: [...range, ...range, ...range],
+  };
+}
+
+/** The first page of the same links after an ID, in ID order. */
+const REWRITE_FIRST = `
+  SELECT id FROM (SELECT id FROM links WHERE app_id = ? AND origin = ? AND kind <> 'root' AND id > ? ORDER BY id LIMIT ${REWRITE_PAGE})
+  UNION SELECT id FROM (SELECT id FROM links WHERE app_id = ? AND ios_origin = ? AND kind <> 'root' AND id > ? ORDER BY id LIMIT ${REWRITE_PAGE})
+  UNION SELECT id FROM (SELECT id FROM links WHERE app_id = ? AND android_origin = ? AND kind <> 'root' AND id > ? ORDER BY id LIMIT ${REWRITE_PAGE})
+  ORDER BY id LIMIT ${REWRITE_PAGE}`;
 
 /**
  * Moves up to 200 of an app's links from one origin to another, in ID order
- * after `after`. Root slugs are left alone. No link IDs are bound as
- * parameters: the page is bounded by its first and last ID.
+ * after `after`: every destination of theirs that is on it, and no other.
+ * Root slugs are left alone. No link IDs are bound as parameters: the page is
+ * bounded by its first and last ID.
  */
 export async function rewriteOrigin(db: Db, actor: Actor, appId: string, from: string, to: string, after: string, now: number): Promise<RewriteResult | { error: ErrorCode }> {
-  const page = await db.all<{ id: string; url: string }>(
-    `SELECT id, url FROM links WHERE app_id = ? AND origin = ? AND kind <> 'root' AND id > ? ORDER BY id LIMIT ${REWRITE_PAGE}`,
-    appId, from, after,
-  );
+  const page = await db.all<{ id: string }>(REWRITE_FIRST, appId, from, after, appId, from, after, appId, from, after);
   const lastRow = page.at(-1);
   if (!lastRow) return { updated: 0, skipped: [], next: null };
   const last = lastRow.id;
@@ -375,45 +424,57 @@ export async function rewriteOrigin(db: Db, actor: Actor, appId: string, from: s
   // The links this request moves carry a marker of its own in updated_by until the end of the
   // batch, so the audit row lists exactly them, never a link another write moved meanwhile.
   const marker = `rewrite:${randomFrom(SLUG_ALPHABET, 20)}`;
+  const there = onOrigin(appId, from, after, last);
+  // The moved links have a destination on the new origin: naming it lets the statements after the
+  // move read only those, not every link of the app in the range.
+  const moved = onOrigin(appId, to, after, last);
 
   const results = await db.batch([
     db.stmt(
       `UPDATE OR IGNORE links
-          SET url = ? || substr(url, length(?) + 1), origin = ?, version = version + 1, updated_at = ?, updated_by = ?
-        WHERE ${REWRITE_RANGE} AND origin = ? AND ${g.sql}`,
-      to, from, to, now, marker, appId, after, last, from, ...g.params,
+          SET url = CASE WHEN origin = ? THEN ? || substr(url, length(?) + 1) ELSE url END,
+              origin = CASE WHEN origin = ? THEN ? ELSE origin END,
+              ios_url = CASE WHEN ios_origin = ? THEN ? || substr(ios_url, length(?) + 1) ELSE ios_url END,
+              ios_origin = CASE WHEN ios_origin = ? THEN ? ELSE ios_origin END,
+              android_url = CASE WHEN android_origin = ? THEN ? || substr(android_url, length(?) + 1) ELSE android_url END,
+              android_origin = CASE WHEN android_origin = ? THEN ? ELSE android_origin END,
+              version = version + 1, updated_at = ?, updated_by = ?
+        WHERE id IN (${there.sql}) AND ${g.sql}`,
+      from, to, from, from, to,
+      from, to, from, from, to,
+      from, to, from, from, to,
+      now, marker, ...there.params, ...g.params,
     ),
     // Straight after the UPDATE, changes() counts the links this request moved.
     db.stmt("SELECT changes() AS moved"),
-    // The moved links are on the new origin: naming it lets these statements use the
-    // (app_id, origin, id) index and read only them, not every link of the app in the range.
     db.stmt(
       `${AUDIT_INSERT}
        SELECT ?, ?, ?, 'links.rewrite', ?, json_object('from', ?, 'to', ?, 'ids',
-              (SELECT json_group_array(id) FROM links WHERE ${REWRITE_RANGE} AND origin = ? AND updated_by = ?))
-       WHERE EXISTS (SELECT 1 FROM links WHERE ${REWRITE_RANGE} AND origin = ? AND updated_by = ?)`,
+              (SELECT json_group_array(id) FROM links WHERE id IN (${moved.sql}) AND updated_by = ?))
+       WHERE EXISTS (SELECT 1 FROM links WHERE id IN (${moved.sql}) AND updated_by = ?)`,
       now, tag, actorIdentity(actor), appId, from, to,
-      appId, after, last, to, marker,
-      appId, after, last, to, marker,
+      ...moved.params, marker,
+      ...moved.params, marker,
     ),
-    db.stmt(`UPDATE links SET updated_by = ? WHERE ${REWRITE_RANGE} AND origin = ? AND updated_by = ?`, tag, appId, after, last, to, marker),
+    db.stmt(`UPDATE links SET updated_by = ? WHERE id IN (${moved.sql}) AND updated_by = ?`, tag, ...moved.params, marker),
     // The links of the range this request left on the old origin, read in the same transaction:
     // a link created or moved there afterwards is no business of this call.
-    db.stmt(`SELECT id, url FROM links WHERE ${REWRITE_RANGE} AND origin = ? ORDER BY id`, appId, after, last, from),
+    db.stmt(`SELECT * FROM links WHERE id IN (${there.sql}) ORDER BY id`, ...there.params),
   ]);
 
-  const moved = (results[1]?.results[0] as { moved: number } | undefined)?.moved ?? 0;
-  const left = (results[4]?.results ?? []) as { id: string; url: string }[];
-  if (moved === 0) {
+  const count = (results[1]?.results[0] as { moved: number } | undefined)?.moved ?? 0;
+  const left = (results[4]?.results ?? []) as LinkRow[];
+  if (count === 0) {
     const failed = await guardFailure(db, actor);
     if (failed) return { error: failed };
   }
+  const tooLong = (origin: string | null, url: string | null): boolean => origin === from && url !== null && to.length + url.length - from.length > MAX_URL_LENGTH;
   const skipped = left.map((r) => ({
     id: r.id,
-    reason: to.length + r.url.length - from.length > 2048 ? ("too_long" as const) : ("url_taken" as const),
+    reason: tooLong(r.origin, r.url) || tooLong(r.ios_origin, r.ios_url) || tooLong(r.android_origin, r.android_url) ? ("too_long" as const) : ("url_taken" as const),
   }));
   // A link of the page that was deleted meanwhile is neither moved nor skipped.
-  return { updated: moved, skipped, next: page.length === REWRITE_PAGE ? last : null };
+  return { updated: count, skipped, next: page.length === REWRITE_PAGE ? last : null };
 }
 
 /**
@@ -422,14 +483,14 @@ export async function rewriteOrigin(db: Db, actor: Actor, appId: string, from: s
  *
  * One condition, `restorable`, covers everything that would stop the link's
  * insert: the guard, the path still belonging to the same app and kind, the ID
- * and path being free, and, for a permanent generated link, its URL too. The
+ * and path being free, and, for a permanent generated link, its URLs too. The
  * audit row and the path are written on that condition before the insert, so
  * a restore that can't happen, or that another request won, changes nothing.
  */
 export async function restoreLink(
   db: Db,
   actor: Actor & { type: "admin" },
-  detail: { id: string; app_id: string; kind: LinkKind; path: string; url: string; origin: string; expires_at: number | null; note: string | null },
+  detail: { id: string; app_id: string; kind: LinkKind; path: string; expires_at: number | null; note: string | null } & Urls,
   now: number,
 ): Promise<CreateOutcome> {
   const tag = actorTag(actor);
@@ -439,21 +500,26 @@ export async function restoreLink(
     { sql: "NOT EXISTS (SELECT 1 FROM links WHERE path = ? OR id = ?)", params: [detail.path, detail.id] },
   ];
   if (detail.kind === "generated" && detail.expires_at === null) {
-    free.push({
-      sql: "NOT EXISTS (SELECT 1 FROM links WHERE app_id = ? AND url = ? AND kind = 'generated' AND expires_at IS NULL)",
-      params: [detail.app_id, detail.url],
-    });
+    const same = permanentTo(detail.app_id, detail);
+    free.push({ sql: `NOT EXISTS (SELECT 1 FROM links WHERE ${same.sql})`, params: same.params });
   }
   const restorable: Fragment = { sql: free.map((f) => f.sql).join(" AND "), params: free.flatMap((f) => f.params) };
+  const restored = {
+    id: detail.id,
+    path: detail.path,
+    url: detail.url,
+    ...(detail.ios_url === null ? {} : { ios_url: detail.ios_url }),
+    ...(detail.android_url === null ? {} : { android_url: detail.android_url }),
+  };
   const results = await db.batch([
-    auditInsert(db, actor, "link.restore", detail.id, { id: detail.id, path: detail.path, url: detail.url }, restorable, now),
+    auditInsert(db, actor, "link.restore", detail.id, restored, restorable, now),
     db.stmt(`UPDATE paths SET retired_at = NULL WHERE path = ? AND ${restorable.sql}`, detail.path, ...restorable.params),
     // No ON CONFLICT: restorable covers every unique constraint of links, so a conflict would be a
     // bug, and the failure rolls the whole batch back.
     db.stmt(
-      `INSERT INTO links (id, path, app_id, kind, sealed, url, origin, expires_at, note, version, created_by, updated_by, created_at, updated_at)
-       SELECT ?, ?, ?, ?, 0, ?, ?, ?, ?, 1, ?, ?, ?, ? WHERE ${restorable.sql}`,
-      detail.id, detail.path, detail.app_id, detail.kind, detail.url, detail.origin, detail.expires_at, detail.note, tag, tag, now, now, ...restorable.params,
+      `INSERT INTO links (id, path, app_id, kind, sealed, url, origin, ios_url, ios_origin, android_url, android_origin, expires_at, note, version, created_by, updated_by, created_at, updated_at)
+       SELECT ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ? WHERE ${restorable.sql}`,
+      detail.id, detail.path, detail.app_id, detail.kind, detail.url, detail.origin, detail.ios_url, detail.ios_origin, detail.android_url, detail.android_origin, detail.expires_at, detail.note, tag, tag, now, now, ...restorable.params,
     ),
     // Straight after the insert: whether this request made the link. A second restore by the same
     // administrator in the same millisecond finds the first one's row, but inserted nothing.

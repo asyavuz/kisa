@@ -266,6 +266,12 @@ const NewLinkDialog: FC<{ app: AppRow; shortHost: string }> = ({ app, shortHost 
       <Field id="new-link-url" label="Destination URL">
         <input id="new-link-url" name="url" required class="lit" inputmode="url" autocomplete="off" spellcheck={false} autofocus />
       </Field>
+      <Field id="new-link-ios" label="iPhone URL" hint="Optional. Where iPhone visitors go instead, such as an app store.">
+        <input id="new-link-ios" name="ios_url" class="lit" inputmode="url" autocomplete="off" spellcheck={false} aria-describedby="new-link-ios-hint" />
+      </Field>
+      <Field id="new-link-android" label="Android URL" hint="Optional. Where Android visitors go instead, such as an app store.">
+        <input id="new-link-android" name="android_url" class="lit" inputmode="url" autocomplete="off" spellcheck={false} aria-describedby="new-link-android-hint" />
+      </Field>
       <Field id="new-link-slug" label="Slug" hint={`Optional. Letters, digits and hyphens; leave it empty for a generated one. A chosen slug goes under /${app.prefix}/.`}>
         <input id="new-link-slug" name="slug" pattern="[A-Za-z0-9-]{1,64}" class="lit" autocomplete="off" spellcheck={false} aria-describedby="new-link-slug-hint" />
       </Field>

@@ -1,9 +1,10 @@
 // The short host: redirects, and the files that name the apps that open its links. See docs/decisions.md §2 ("Redirects").
 
 import type { Config } from "../env";
-import { parseShortPath } from "../lib/paths";
+import { matchesPattern, type Platform } from "../lib/mobile";
+import { parseShortPath, slugOf } from "../lib/paths";
+import { classifyBrowser, classifyDevice, countryCode, referrerDomain, visitorPlatform } from "../lib/ua";
 import { ASSOCIATION_FILES, associationFile } from "./wellknown";
-import { classifyBrowser, classifyDevice, countryCode, referrerDomain } from "../lib/ua";
 
 // HTTPS only, remembered for a year by browsers (each host alone: its siblings in the zone are not Kısa's).
 const BASE_HEADERS = {
@@ -46,10 +47,29 @@ async function fixedFile(pathname: string, db: D1Database): Promise<Response | n
 
 interface Target {
   id: string;
+  kind: string;
   url: string;
+  ios_url: string | null;
+  android_url: string | null;
+  /** JSON: the store pages of the app's mobile apps for the visitor's platform, oldest first. */
+  stores: string;
   expires_at: number | null;
   app_id: string;
   analytics: number;
+}
+
+/**
+ * Where a visitor goes: the link's destination for their phone, else the store page of the oldest
+ * mobile app that opens this slug and has one, else the link's own URL.
+ */
+function destinationOf(target: Target, path: string, platform: Platform | null): string {
+  if (platform === null) return target.url;
+  const own = platform === "ios" ? target.ios_url : target.android_url;
+  if (own !== null) return own;
+  if (target.kind !== "chosen") return target.url;
+  const stores = JSON.parse(target.stores) as { patterns: string[]; url: string }[];
+  const slug = slugOf(path);
+  return stores.find((s) => s.patterns.some((p) => matchesPattern(p, slug)))?.url ?? target.url;
 }
 
 export async function handleShort(
@@ -70,13 +90,18 @@ export async function handleShort(
   const path = parseShortPath(url.pathname);
   if (path === null) return notFound(cfg);
 
+  const platform = visitorPlatform(request.headers.get("user-agent"));
   let target: Target | null;
   try {
     target = await db
       .prepare(
-        "SELECT l.id, l.url, l.expires_at, l.app_id, a.analytics FROM links l JOIN apps a ON a.id = l.app_id WHERE l.path = ?",
+        `SELECT l.id, l.kind, l.url, l.ios_url, l.android_url, l.expires_at, l.app_id, a.analytics,
+                (SELECT json_group_array(json_object('patterns', json(m.patterns), 'url', m.store_url)) FROM
+                   (SELECT patterns, store_url FROM mobile_apps
+                     WHERE app_id = l.app_id AND platform = ? AND store_url IS NOT NULL ORDER BY created_at, id) m) AS stores
+           FROM links l JOIN apps a ON a.id = l.app_id WHERE l.path = ?`,
       )
-      .bind(path)
+      .bind(platform, path)
       .first<Target>();
   } catch {
     return unavailable();
@@ -100,5 +125,5 @@ export async function handleShort(
       // Recording a visit never delays or fails a redirect.
     }
   }
-  return redirect(target.url);
+  return redirect(destinationOf(target, path, platform));
 }

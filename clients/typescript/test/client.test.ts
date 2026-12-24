@@ -14,6 +14,8 @@ const LINK: Link = {
   slug: "a1b2",
   short_url: "https://s.example/k/a1b2",
   url: "https://example.com/l/a1b2",
+  ios_url: "https://apps.apple.com/app/id1",
+  android_url: null,
   origin: "https://example.com",
   expires_at: null,
   note: "Living room, shelf A",
@@ -650,5 +652,28 @@ describe("the key stays secret", () => {
         });
       });
     expectNoKey(await failure(client(fake(hang), { timeoutMs: 10 }).me()));
+  });
+});
+
+describe("a Worker older than device destinations", () => {
+  const old: Partial<Link> = { ...LINK };
+  delete old.ios_url;
+  delete old.android_url;
+  const read = { ...LINK, ios_url: null, android_url: null };
+
+  it("has them read as null wherever a link comes back", async () => {
+    const results = [{ status: 201, link: old }, { status: 409, error: { type: "about:blank", status: 409, title: "Conflict", code: "slug_taken", detail: "x", link: old } }];
+    const c = client(fake(json(201, old), json(200, old), json(200, old), json(200, old), json(200, { links: [old], next_cursor: null }), json(200, { results }), problem(409, "slug_taken", { link: old })));
+    const input = { url: "https://example.com/" };
+    expect((await c.createLink(input)).link).toStrictEqual(read);
+    expect(await c.getLink("lnk_a2b3c4d5e6f7")).toStrictEqual(read);
+    expect(await c.getLinkBySlug("a1b2")).toStrictEqual(read);
+    expect(await c.updateLink("lnk_a2b3c4d5e6f7", { ios_url: null })).toStrictEqual(read);
+    expect((await c.listLinks()).links).toStrictEqual([read]);
+    const [made, taken] = await c.createLinks([input, input]);
+    expect(made).toStrictEqual({ status: 201, link: read });
+    expect(taken !== undefined && "error" in taken && taken.error.link).toStrictEqual(read);
+    const refused = await c.createLink(input).catch((e: unknown) => e);
+    expect(refused instanceof KisaError && refused.link).toStrictEqual(read);
   });
 });
