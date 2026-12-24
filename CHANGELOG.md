@@ -20,5 +20,7 @@ README, "Versions").
   Engine.
 - Administrators with several sign-in identities, owners and an audit log
   with restore.
+- Mobile apps: a short link can open an iPhone or Android app, set per app for
+  the slug patterns you choose.
 - TypeScript and Python clients.
 - `GET /v1/me` reports the version of Kısa that answered.

@@ -27,9 +27,11 @@ import {
 import { Db, DbUnavailable } from "../core/db";
 import { createLink, deleteLink, restoreLink, updateLink, type CreateInput, type LinkChanges } from "../core/links";
 import { listLinks } from "../core/list";
+import { addMobileApp, listMobileApps, removeMobileApp, updateMobileApp } from "../core/mobile";
 import { parseRange, queryCountries, queryStats } from "../core/stats";
 import type { AppRow, LinkKind, LinkRow } from "../core/types";
 import { readLimited } from "../lib/body";
+import { isPlatform } from "../lib/mobile";
 import { normaliseSlug, SEALED_MIN_SLUG } from "../lib/paths";
 import { ApiError, problem, type ErrorCode } from "../lib/problem";
 import { parseTimestamp } from "../lib/time";
@@ -313,7 +315,8 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
 
   admin.get("/apps/:id/settings", async (c) => {
     const app = await loadAppSummary(c, c.req.param("id"));
-    return page(c, 200, `${app.name}: settings`, <AppSettingsPage app={app} shortHost={c.get("cfg").shortHost} />, c.get("session"));
+    const mobile = await listMobileApps(c.get("db"), app.id);
+    return page(c, 200, `${app.name}: settings`, <AppSettingsPage app={app} mobile={mobile} shortHost={c.get("cfg").shortHost} />, c.get("session"));
   });
 
   admin.get("/apps/:id/find", async (c) => {
@@ -402,6 +405,23 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     if (analytics !== undefined) changes.analytics = analytics;
     if (suspended !== undefined) changes.suspended = suspended;
     await updateApp(c.get("db"), c.get("session"), c.req.param("id"), changes, c.get("now"));
+    return c.json({ ok: true });
+  });
+
+  admin.post("/api/apps/:id/mobile", async (c) => {
+    const b = await readJson(c);
+    if (!isPlatform(b.platform)) throw new ApiError("invalid_request", "platform must be ios or android");
+    await addMobileApp(c.get("db"), c.get("session"), c.req.param("id"), b.platform, b, c.get("now"));
+    return c.json({ ok: true });
+  });
+
+  admin.patch("/api/apps/:id/mobile/:mobile", async (c) => {
+    await updateMobileApp(c.get("db"), c.get("session"), c.req.param("id"), c.req.param("mobile"), await readJson(c), c.get("now"));
+    return c.json({ ok: true });
+  });
+
+  admin.delete("/api/apps/:id/mobile/:mobile", async (c) => {
+    await removeMobileApp(c.get("db"), c.get("session"), c.req.param("id"), c.req.param("mobile"), c.get("now"));
     return c.json({ ok: true });
   });
 

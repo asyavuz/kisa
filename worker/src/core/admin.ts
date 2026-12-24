@@ -96,7 +96,7 @@ async function bootstrap(db: Db, emails: string[], now: number): Promise<void> {
  * it, which the change then requires too. The second is exact: a request that
  * lost a race is never credited, even when the winner made the same change.
  */
-function auditIf(db: Db, s: Session, action: string, target: string | null, detail: unknown, now: number, when: Fragment): D1PreparedStatement {
+export function auditIf(db: Db, s: Session, action: string, target: string | null, detail: unknown, now: number, when: Fragment): D1PreparedStatement {
   return db.stmt(
     `${AUDIT_INSERT} SELECT ?, ?, ?, ?, ?, ? WHERE ${when.sql}`,
     now, `admin:${s.admin.id}`, s.email, action, target, detail === null ? null : JSON.stringify(detail), ...when.params,
@@ -119,7 +119,7 @@ async function requireStillOwner(db: Db, s: Session): Promise<void> {
   if (actor.role !== "owner") throw new ApiError("forbidden", "Only owners can manage administrators");
 }
 
-async function writeRefused(db: Db, s: Session): Promise<never> {
+export async function writeRefused(db: Db, s: Session): Promise<never> {
   const active = await db.first<{ id: string }>("SELECT id FROM admins WHERE id = ? AND disabled_at IS NULL", s.admin.id);
   throw active ? new ApiError("edit_conflict", "Someone else changed this at the same time: reload and try again") : new ApiError("unauthorized");
 }
