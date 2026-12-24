@@ -4,6 +4,7 @@
 import { newMobileId } from "../lib/encoding";
 import { MAX_FINGERPRINTS, MAX_PATTERN_LENGTH, MAX_PATTERNS, parseFingerprints, parseIdentifier, parsePatterns, type Platform } from "../lib/mobile";
 import { ApiError } from "../lib/problem";
+import { checkDestination } from "../lib/urls";
 import { auditIf, writeRefused, type Session } from "./admin";
 import type { Db } from "./db";
 import { guardFailure } from "./links";
@@ -19,6 +20,8 @@ export interface MobileAppRow {
   /** JSON arrays. */
   fingerprints: string;
   patterns: string;
+  /** Where phones without the app go, for links that match; null for the link's own URL. */
+  store_url: string | null;
   version: number;
   created_at: number;
   created_by: string;
@@ -31,9 +34,10 @@ export interface MobileAppInput {
   identifier?: unknown;
   fingerprints?: unknown;
   patterns?: unknown;
+  store_url?: unknown;
 }
 
-type Fields = Pick<MobileAppRow, "identifier" | "fingerprints" | "patterns">;
+type Fields = Pick<MobileAppRow, "identifier" | "fingerprints" | "patterns" | "store_url">;
 
 const APPLIED: Fragment = { sql: "changes() = 1", params: [] };
 
@@ -63,6 +67,13 @@ function patternsOf(raw: unknown): string {
   return JSON.stringify(list);
 }
 
+function storeOf(raw: unknown, ownHosts: Set<string>): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const dest = checkDestination(raw, ownHosts, null);
+  if (!dest.ok) throw new ApiError("invalid_request", "The store page must be an absolute http or https URL with a DNS host name, at most 2,048 characters");
+  return dest.value.href;
+}
+
 function detailOf(row: Fields & Pick<MobileAppRow, "app_id" | "platform">): Record<string, unknown> {
   return {
     app_id: row.app_id,
@@ -70,6 +81,7 @@ function detailOf(row: Fields & Pick<MobileAppRow, "app_id" | "platform">): Reco
     identifier: row.identifier,
     ...(row.platform === "android" ? { fingerprints: JSON.parse(row.fingerprints) as string[] } : {}),
     patterns: JSON.parse(row.patterns) as string[],
+    ...(row.store_url === null ? {} : { store_url: row.store_url }),
   };
 }
 
@@ -86,7 +98,7 @@ function taken(): ApiError {
   return new ApiError("slug_taken", "That mobile app is already in use here: each can belong to one app of this installation");
 }
 
-export async function addMobileApp(db: Db, s: Session, appId: string, platform: Platform, input: MobileAppInput, now: number): Promise<void> {
+export async function addMobileApp(db: Db, s: Session, appId: string, platform: Platform, input: MobileAppInput, ownHosts: Set<string>, now: number): Promise<void> {
   const app = await db.first<{ id: string }>("SELECT id FROM apps WHERE id = ?", appId);
   if (!app) throw new ApiError("not_found");
   const row = {
@@ -95,15 +107,16 @@ export async function addMobileApp(db: Db, s: Session, appId: string, platform: 
     identifier: identifierOf(platform, input.identifier),
     fingerprints: fingerprintsOf(platform, input.fingerprints),
     patterns: patternsOf(input.patterns),
+    store_url: storeOf(input.store_url, ownHosts),
   };
   const id = newMobileId();
   const g = guard(s.actor);
   const outcome = await db.batchThenFirst<{ done: number }>([
     db.stmt(
-      `INSERT INTO mobile_apps (id, app_id, platform, identifier, fingerprints, patterns, version, created_at, created_by, updated_at, updated_by)
-       SELECT ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ? WHERE ${g.sql} AND (SELECT COUNT(*) FROM mobile_apps WHERE app_id = ?) < ?
+      `INSERT INTO mobile_apps (id, app_id, platform, identifier, fingerprints, patterns, store_url, version, created_at, created_by, updated_at, updated_by)
+       SELECT ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ? WHERE ${g.sql} AND (SELECT COUNT(*) FROM mobile_apps WHERE app_id = ?) < ?
        ON CONFLICT DO NOTHING`,
-      id, appId, platform, row.identifier, row.fingerprints, row.patterns, now, s.admin.id, now, s.admin.id, ...g.params, appId, MAX_MOBILE_APPS,
+      id, appId, platform, row.identifier, row.fingerprints, row.patterns, row.store_url, now, s.admin.id, now, s.admin.id, ...g.params, appId, MAX_MOBILE_APPS,
     ),
     auditIf(db, s, "mobile.add", id, detailOf(row), now, APPLIED),
     db.stmt("SELECT changes() AS done"),
@@ -121,20 +134,21 @@ async function loadMobileApp(db: Db, appId: string, id: string): Promise<MobileA
   return row;
 }
 
-export async function updateMobileApp(db: Db, s: Session, appId: string, id: string, input: MobileAppInput, now: number): Promise<void> {
+export async function updateMobileApp(db: Db, s: Session, appId: string, id: string, input: MobileAppInput, ownHosts: Set<string>, now: number): Promise<void> {
   const row = await loadMobileApp(db, appId, id);
   const next: Fields = {
     identifier: input.identifier === undefined ? row.identifier : identifierOf(row.platform, input.identifier),
     fingerprints: input.fingerprints === undefined ? row.fingerprints : fingerprintsOf(row.platform, input.fingerprints),
     patterns: input.patterns === undefined ? row.patterns : patternsOf(input.patterns),
+    store_url: input.store_url === undefined ? row.store_url : storeOf(input.store_url, ownHosts),
   };
-  if (next.identifier === row.identifier && next.fingerprints === row.fingerprints && next.patterns === row.patterns) return;
+  if (next.identifier === row.identifier && next.fingerprints === row.fingerprints && next.patterns === row.patterns && next.store_url === row.store_url) return;
   const g = guard(s.actor);
   const outcome = await db.batchThenFirst<{ done: number }>([
     db.stmt(
-      `UPDATE OR IGNORE mobile_apps SET identifier = ?, fingerprints = ?, patterns = ?, version = version + 1, updated_at = ?, updated_by = ?
+      `UPDATE OR IGNORE mobile_apps SET identifier = ?, fingerprints = ?, patterns = ?, store_url = ?, version = version + 1, updated_at = ?, updated_by = ?
         WHERE id = ? AND version = ? AND ${g.sql}`,
-      next.identifier, next.fingerprints, next.patterns, now, s.admin.id, id, row.version, ...g.params,
+      next.identifier, next.fingerprints, next.patterns, next.store_url, now, s.admin.id, id, row.version, ...g.params,
     ),
     auditIf(db, s, "mobile.update", id, { before: detailOf(row), after: detailOf({ ...row, ...next }) }, now, APPLIED),
     db.stmt("SELECT changes() AS done"),

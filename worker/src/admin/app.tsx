@@ -35,7 +35,7 @@ import { isPlatform } from "../lib/mobile";
 import { normaliseSlug, SEALED_MIN_SLUG } from "../lib/paths";
 import { ApiError, problem, type ErrorCode } from "../lib/problem";
 import { parseTimestamp } from "../lib/time";
-import { checkDestination, parseOrigin } from "../lib/urls";
+import { checkDestination, parseOrigin, type Destination } from "../lib/urls";
 import { verifyAccess } from "./access";
 import { asset } from "./assets";
 import {
@@ -141,6 +141,23 @@ function expiry(v: unknown): number | null {
   if (t === null) throw new ApiError("invalid_request", "The expiry is not a valid date, or is after the year 9999");
   return t;
 }
+
+/** A destination typed in the panel, or null for none. */
+function destination(raw: unknown, what: string, ownHosts: Set<string>): Destination | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const dest = checkDestination(raw, ownHosts, null);
+  if (!dest.ok) throw new ApiError("invalid_request", `${what} must be an absolute http or https URL with a DNS host name, at most 2,048 characters`);
+  return dest.value;
+}
+
+/** The change of a phone's destination: undefined to leave it. A sealed link's form can't show it, so it is cleared with a box of its own. */
+function deviceChange(raw: unknown, clear: unknown, what: string, ownHosts: Set<string>): Destination | null | undefined {
+  if (bool(clear) === true) return null;
+  return raw === undefined ? undefined : destination(raw, what, ownHosts);
+}
+
+const IOS_URL = "The iPhone URL";
+const ANDROID_URL = "The Android URL";
 
 async function loadApp(c: C, id: string): Promise<AppRow> {
   const app = await c.get("db").first<AppRow>("SELECT * FROM apps WHERE id = ?", id);
@@ -411,12 +428,12 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
   admin.post("/api/apps/:id/mobile", async (c) => {
     const b = await readJson(c);
     if (!isPlatform(b.platform)) throw new ApiError("invalid_request", "platform must be ios or android");
-    await addMobileApp(c.get("db"), c.get("session"), c.req.param("id"), b.platform, b, c.get("now"));
+    await addMobileApp(c.get("db"), c.get("session"), c.req.param("id"), b.platform, b, c.get("cfg").ownHosts, c.get("now"));
     return c.json({ ok: true });
   });
 
   admin.patch("/api/apps/:id/mobile/:mobile", async (c) => {
-    await updateMobileApp(c.get("db"), c.get("session"), c.req.param("id"), c.req.param("mobile"), await readJson(c), c.get("now"));
+    await updateMobileApp(c.get("db"), c.get("session"), c.req.param("id"), c.req.param("mobile"), await readJson(c), c.get("cfg").ownHosts, c.get("now"));
     return c.json({ ok: true });
   });
 
@@ -460,7 +477,14 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     if (note !== null && note.length > 500) throw new ApiError("invalid_request", "The note can be at most 500 characters");
     const dest = checkDestination(b.url, cfg.ownHosts, null);
     if (!dest.ok) throw new ApiError("invalid_request", "The URL must be an absolute http or https URL with a DNS host name, at most 2,048 characters");
-    const input: CreateInput = { ...place, dest: dest.value, expiresAt: expiry(b.expires_at), note, sealed: bool(b.sealed) === true };
+    const input: CreateInput = {
+      ...place,
+      dest: dest.value,
+      ios: destination(b.ios_url, IOS_URL, cfg.ownHosts),
+      android: destination(b.android_url, ANDROID_URL, cfg.ownHosts),
+      expiresAt: expiry(b.expires_at), note,
+      sealed: bool(b.sealed) === true,
+    };
     const out = await createLink(c.get("db"), c.get("session").actor, app.id, input, c.get("now"));
     if (out.kind === "conflict") throw new ApiError("slug_taken", "That slug is already taken");
     if (out.kind === "error") throw new ApiError(out.code, out.detail);
@@ -481,6 +505,8 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
       if (!dest.ok) throw new ApiError("invalid_request", "The URL must be an absolute http or https URL with a DNS host name");
       changes.dest = dest.value;
     }
+    changes.ios = deviceChange(b.ios_url, b.clear_ios, IOS_URL, c.get("cfg").ownHosts);
+    changes.android = deviceChange(b.android_url, b.clear_android, ANDROID_URL, c.get("cfg").ownHosts);
     // The form sends only what the person changed: the expiry changes only when "Keep the current expiry" was unticked.
     if (bool(b.keep_expiry) === false) changes.expiresAt = expiry(b.expires_at);
     if (b.note !== undefined) {
@@ -504,13 +530,14 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     const id = Number(c.req.param("id"));
     const row = Number.isSafeInteger(id) ? await c.get("db").first<AuditRow>("SELECT * FROM audit_log WHERE id = ? AND action = 'link.delete'", id) : null;
     if (!row?.detail) throw new ApiError("not_found");
-    const d = JSON.parse(row.detail) as { id: string; app_id: string; kind: LinkKind; sealed: boolean; path?: string; url?: string; origin: string; expires_at: number | null; note?: string | null };
+    const d = JSON.parse(row.detail) as { id: string; app_id: string; kind: LinkKind; sealed: boolean; path?: string; url?: string; origin: string; ios_url?: string; android_url?: string; expires_at: number | null; note?: string | null };
     if (d.sealed || !d.path || !d.url) throw new ApiError("forbidden", "Sealed links can't be restored; the app creates them again");
     // The same checks as any destination: a host that has since become one of Kısa's own would loop.
-    if (!checkDestination(d.url, c.get("cfg").ownHosts, null).ok) {
+    const [dest, ios, android] = [d.url, d.ios_url, d.android_url].map((url) => (url === undefined ? null : checkDestination(url, c.get("cfg").ownHosts, null)));
+    if (!dest?.ok || ios?.ok === false || android?.ok === false) {
       throw new ApiError("invalid_request", "The link can't be restored: its destination is no longer allowed");
     }
-    const out = await restoreLink(c.get("db"), c.get("session").actor, { id: d.id, app_id: d.app_id, kind: d.kind, path: d.path, url: d.url, origin: d.origin, expires_at: d.expires_at, note: d.note ?? null }, c.get("now"));
+    const out = await restoreLink(c.get("db"), c.get("session").actor, { id: d.id, app_id: d.app_id, kind: d.kind, path: d.path, url: d.url, origin: d.origin, ios_url: d.ios_url ?? null, ios_origin: ios?.value.origin ?? null, android_url: d.android_url ?? null, android_origin: android?.value.origin ?? null, expires_at: d.expires_at, note: d.note ?? null }, c.get("now"));
     if (out.kind === "error") throw new ApiError(out.code, out.detail);
     if (out.kind !== "created") throw new ApiError("slug_taken", "The link can't be restored: its slug or URL is in use again");
     return c.json({ redirect: `/links/${d.id}` });

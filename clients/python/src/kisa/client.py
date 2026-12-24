@@ -132,6 +132,8 @@ class KisaClient:
         expires_at: _dt.datetime | str | None = None,
         note: str | None = None,
         sealed: bool = False,
+        ios_url: str | None = None,
+        android_url: str | None = None,
     ) -> CreateResult:
         """Creates a link, or returns the identical one that already exists (``POST /v1/links``).
 
@@ -139,9 +141,13 @@ class KisaClient:
         the link lives at ``/<prefix>/<slug>``. ``created`` in the result is
         False when an identical link already existed. A sealed link's slug,
         short URL and URL appear only in this response: store them now.
-        ``expires_at`` must be timezone-aware if it is a datetime.
+        ``expires_at`` must be timezone-aware if it is a datetime. ``ios_url``
+        and ``android_url`` are where visitors on those phones go instead of
+        ``url``, such as an app store; their hosts must be allowed too.
         """
-        return self._send(_core.create_link(url, slug, expires_at, note, sealed))
+        return self._send(
+            _core.create_link(url, slug, expires_at, note, sealed, ios_url, android_url)
+        )
 
     def create_links(self, items: Sequence[CreateLinkInput]) -> list[BatchResult]:
         """Creates 1 to 20 links in one request (``POST /v1/links/batch``).
@@ -192,13 +198,15 @@ class KisaClient:
         url: str | Unset = UNSET,
         expires_at: _dt.datetime | str | Unset | None = UNSET,
         note: str | Unset | None = UNSET,
+        ios_url: str | Unset | None = UNSET,
+        android_url: str | Unset | None = UNSET,
     ) -> Link:
-        """Changes a link's URL, expiry or note (``PATCH /v1/links/{id}``).
+        """Changes a link's destinations, expiry or note (``PATCH /v1/links/{id}``).
 
-        Only the arguments given are sent. ``None`` clears ``expires_at`` or
-        ``note``; the URL can't be cleared.
+        Only the arguments given are sent. ``None`` clears any of them but
+        ``url``.
         """
-        return self._send(_core.update_link(link_id, url, expires_at, note))
+        return self._send(_core.update_link(link_id, url, expires_at, note, ios_url, android_url))
 
     def delete_link(self, link_id: str) -> None:
         """Deletes a link; it stops redirecting at once (``DELETE /v1/links/{id}``)."""

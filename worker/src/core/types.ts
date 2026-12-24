@@ -18,6 +18,11 @@ export interface LinkRow {
   sealed: number;
   url: string;
   origin: string;
+  /** Where iPhone and Android visitors go instead, with the origin of each; null for the same as `url`. */
+  ios_url: string | null;
+  ios_origin: string | null;
+  android_url: string | null;
+  android_origin: string | null;
   expires_at: number | null;
   note: string | null;
   version: number;

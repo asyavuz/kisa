@@ -67,6 +67,8 @@ class CreateLinkInput(_CreateLinkRequired, total=False):
     ``expires_at`` may be a timezone-aware ``datetime`` or an RFC 3339 string.
     """
 
+    ios_url: str | None
+    android_url: str | None
     slug: str | None
     expires_at: _dt.datetime | str | None
     note: str | None
@@ -201,8 +203,9 @@ def _strings(data: dict[str, Any], key: str, where: str) -> tuple[str, ...]:
 class Link:
     """A short link.
 
-    For a sealed link, ``slug``, ``short_url`` and ``url`` are None in every
-    response except the one to the create call itself.
+    For a sealed link, ``slug``, ``short_url``, ``url``, ``ios_url`` and
+    ``android_url`` are None in every response except the one to the create
+    call itself.
     """
 
     id: str
@@ -217,6 +220,10 @@ class Link:
     note: str | None
     created_at: _dt.datetime
     updated_at: _dt.datetime
+    ios_url: str | None = None
+    """Where iPhone visitors go instead of ``url``, if anywhere."""
+    android_url: str | None = None
+    """Where Android visitors go instead of ``url``, if anywhere."""
 
     @classmethod
     def from_json(cls, data: object) -> Link:
@@ -237,6 +244,9 @@ def _link(data: object, where: str) -> Link:
         note=_opt_str(d, "note", where),
         created_at=_timestamp(d, "created_at", where),
         updated_at=_timestamp(d, "updated_at", where),
+        # A Worker older than these fields leaves them out.
+        ios_url=_opt_str(d, "ios_url", where) if "ios_url" in d else None,
+        android_url=_opt_str(d, "android_url", where) if "android_url" in d else None,
     )
 
 

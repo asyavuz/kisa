@@ -67,6 +67,30 @@ const LinkFacts: FC<{ link: LinkRow; app: AppRow; names: Names }> = ({ link, app
   </dl>
 );
 
+const DEVICES = [
+  { key: "ios", name: "iPhone" },
+  { key: "android", name: "Android" },
+] as const;
+
+/** Where a phone's visitors go. A sealed link's is never put in the page: the field starts empty, and a box clears it. */
+const DeviceField: FC<{ link: LinkRow; device: (typeof DEVICES)[number] }> = ({ link, device }) => {
+  const id = `link-${device.key}`;
+  const url = link[`${device.key}_url`];
+  const hidden = link.sealed === 1 && url !== null;
+  return (
+    <>
+      <Field id={id} label={`${device.name} URL`} hint={hidden ? "Sealed: leave it empty to keep the current one." : `Optional. Where ${device.name} visitors go instead, such as an app store.`}>
+        <input id={id} name={`${device.key}_url`} value={hidden ? "" : (url ?? "")} class="lit" inputmode="url" autocomplete="off" spellcheck={false} data-nullable={!hidden} aria-describedby={`${id}-hint`} />
+      </Field>
+      {hidden && (
+        <Check id={`${id}-clear`} label={`Remove the current ${device.name} URL`}>
+          <input type="checkbox" id={`${id}-clear`} name={`clear_${device.key}`} />
+        </Check>
+      )}
+    </>
+  );
+};
+
 const EditLinkDialog: FC<{ link: LinkRow }> = ({ link }) => {
   const sealed = link.sealed === 1;
   const current = link.expires_at === null ? "never" : when(link.expires_at);
@@ -76,6 +100,9 @@ const EditLinkDialog: FC<{ link: LinkRow }> = ({ link }) => {
         <Field id="link-url" label="Destination URL" hint={sealed ? "Sealed: leave it empty to keep the current one." : undefined}>
           <input id="link-url" name="url" value={sealed ? "" : link.url} required={!sealed} class="lit" inputmode="url" autocomplete="off" spellcheck={false} autofocus aria-describedby={sealed ? "link-url-hint" : undefined} />
         </Field>
+        {DEVICES.map((d) => (
+          <DeviceField key={d.key} link={link} device={d} />
+        ))}
         <div class="expiry">
           <Check id="link-keep" label={`Keep the current expiry (${current})`}>
             <input type="checkbox" id="link-keep" name="keep_expiry" checked />
@@ -160,6 +187,16 @@ export const LinkPage: FC<{ link: LinkRow; app: AppRow; shortHost: string; stats
               <Icon name="globe" />
               {v.url === null ? <span class="lit">{link.origin}/… (the rest is hidden: sealed)</span> : <Url url={v.url} />}
             </div>
+            {DEVICES.map((d) => {
+              const origin = link[`${d.key}_origin`];
+              const url = v[`${d.key}_url`];
+              return origin === null ? null : (
+                <div key={d.key} class="card-body destination device">
+                  <span class="soft">{d.name}</span>
+                  {url === null ? <span class="lit">{origin}/… (hidden: sealed)</span> : <Url url={url} />}
+                </div>
+              );
+            })}
           </Card>
           {app.analytics ? (
             <StatsView stats={stats} error={statsError} />

@@ -6,7 +6,7 @@ import type { MobileAppRow } from "../core/mobile";
 import type { AppRow } from "../core/types";
 import type { Platform } from "../lib/mobile";
 import { Icon } from "./icons";
-import { ActButton, Card, Chip, confirmWith, Dialog, DialogForm, Field, Note, Opens, Vh } from "./ui";
+import { ActButton, Card, Chip, confirmWith, Dialog, DialogForm, Field, Note, Opens, Url, Vh } from "./ui";
 
 const PLATFORMS: Record<Platform, { name: string; identifier: string; hint: string }> = {
   ios: { name: "iPhone", identifier: "App identifier", hint: "The team ID and the bundle ID, such as ABCDE12345.com.example.app." },
@@ -51,6 +51,13 @@ const MobileFields: FC<{ id: string; prefix: string; platform: Platform; row?: M
           {row && listOf(row.patterns).join("\n")}
         </textarea>
       </Field>
+      <Field
+        id={`${id}-store`}
+        label="Store page"
+        hint="Optional. Where phones without the app go when a link matches, unless the link has a URL of its own for them. Leave it empty if your links also work in a browser."
+      >
+        <input id={`${id}-store`} name="store_url" value={row?.store_url ?? ""} class="lit" inputmode="url" autocomplete="off" spellcheck={false} data-nullable aria-describedby={`${id}-store-hint`} />
+      </Field>
       {platform === "android" && (
         <Note>
           <p>Android 14 and earlier ignore these patterns. Limit the app's own manifest to /{prefix}/ and to the length of its slugs, or it opens sealed links too.</p>
@@ -87,6 +94,14 @@ const MobileApp: FC<{ app: AppRow; row: MobileAppRow }> = ({ app, row }) => {
             <Chips items={listOf(row.patterns).map((p) => `/${app.prefix}/${p}`)} />
           </dd>
         </div>
+        {row.store_url !== null && (
+          <div>
+            <dt>Store page</dt>
+            <dd>
+              <Url url={row.store_url} />
+            </dd>
+          </div>
+        )}
         {row.platform === "android" && (
           <div>
             <dt>Fingerprints</dt>

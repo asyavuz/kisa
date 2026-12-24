@@ -89,18 +89,21 @@ the async client) when you are done.
 | Method | Endpoint |
 | ------ | -------- |
 | `me()` | `GET /v1/me` |
-| `create_link(url, *, slug=None, expires_at=None, note=None, sealed=False)` | `POST /v1/links` |
+| `create_link(url, *, slug=None, expires_at=None, note=None, sealed=False, ios_url=None, android_url=None)` | `POST /v1/links` |
 | `create_links(items)` | `POST /v1/links/batch` |
 | `list_links(*, limit=None, cursor=None, origin=None)` | `GET /v1/links` |
 | `iter_links(*, limit=None, origin=None)` | `GET /v1/links`, following `next_cursor` |
 | `get_link(link_id)` | `GET /v1/links/{id}` |
 | `get_link_by_slug(slug)` | `GET /v1/links/by-slug/{slug}` |
-| `update_link(link_id, *, url=UNSET, expires_at=UNSET, note=UNSET)` | `PATCH /v1/links/{id}` |
+| `update_link(link_id, *, url=UNSET, expires_at=UNSET, note=UNSET, ios_url=UNSET, android_url=UNSET)` | `PATCH /v1/links/{id}` |
 | `delete_link(link_id)` | `DELETE /v1/links/{id}` |
 | `rewrite_origin(from_origin, to_origin, *, after=None)` | `POST /v1/links/rewrite-origin` |
 | `rewrite_origin_all(from_origin, to_origin)` | the same, until `next` is `None` |
 | `stats(*, from_date=None, to_date=None, include_bots=False)` | `GET /v1/stats` |
 | `link_stats(link_id, *, from_date=None, to_date=None, include_bots=False)` | `GET /v1/links/{id}/stats` |
+
+`ios_url` and `android_url` are where visitors on those phones go instead of
+`url`, such as an app store. The key must be allowed to link to their hosts too.
 
 Timestamps are timezone-aware `datetime` objects and stats dates are
 `datetime.date`. When you pass `expires_at` as a `datetime`, it must be
@@ -159,8 +162,8 @@ because you already know them. Create sealed links with `create_link`, not
 
 ## Updating: `UNSET` and `None`
 
-`update_link` sends only the arguments you give. `None` clears `expires_at` or
-`note`; leaving an argument out (its default, `kisa.UNSET`) leaves the field as
+`update_link` sends only the arguments you give. `None` clears `expires_at`,
+`note`, `ios_url` or `android_url`; leaving an argument out (its default, `kisa.UNSET`) leaves the field as
 it is. The URL can be changed but not cleared.
 
 ```python
