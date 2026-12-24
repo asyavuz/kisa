@@ -249,3 +249,20 @@ through `wrangler dev`, and a Neon High review of the diff.
 | 13 | Tests a wrong build would pass | Confirmed: added |
 | 14 | Going back to the previous Worker | Confirmed: documented |
 | 15 | Smaller omissions (section 1, test reset, audit mark) | Confirmed |
+
+## Independent review of the code (Gemini 4 Neon High, 2026-12-24)
+
+No high findings on either branch. Each was checked against the code.
+
+| Branch | Finding | Verdict |
+| ------ | ------- | ------- |
+| 1 | A change that lost to a removal answered `409`, not `404` | Confirmed: fixed, with a race test |
+| 1 | The suspended-app and header tests were too weak | Confirmed: extended |
+| 1 | `pathAdvancedPattern` is from Android 8, not 12 | Wrong: Android's reference gives API level 31 for the manifest attribute |
+| 1 | Hosts table and schema out of date in the docs | Confirmed: fixed |
+| 2 | A rewrite reads every link already on the new origin | Confirmed: a partial index on the marker, and a test of the rows read |
+| 2 | The order of store pages rested on a subquery's `ORDER BY` | Confirmed: ordered inside the aggregate; the test now fails without it |
+| 2 | The lookup of a permanent link didn't match its index | Confirmed: written as the index has it |
+| 2 | Replacing and removing a sealed link's destination at once removed it | Confirmed: refused; an empty field keeps it |
+| 2 | The leak sweep checked no status codes, cursors or real stats | Confirmed: extended |
+| 2 | Several texts still spoke of one URL | Confirmed: fixed |

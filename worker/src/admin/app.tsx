@@ -150,10 +150,18 @@ function destination(raw: unknown, what: string, ownHosts: Set<string>): Destina
   return dest.value;
 }
 
-/** The change of a phone's destination: undefined to leave it. A sealed link's form can't show it, so it is cleared with a box of its own. */
-function deviceChange(raw: unknown, clear: unknown, what: string, ownHosts: Set<string>): Destination | null | undefined {
-  if (bool(clear) === true) return null;
-  return raw === undefined ? undefined : destination(raw, what, ownHosts);
+/**
+ * The change of a phone's destination: undefined to leave it. A sealed link's form can't show the
+ * current one, so an empty field there leaves it, and a box of its own clears it.
+ */
+function deviceChange(raw: unknown, clear: unknown, sealed: boolean, what: string, ownHosts: Set<string>): Destination | null | undefined {
+  const typed = raw !== undefined && raw !== null && raw !== "";
+  if (bool(clear) === true) {
+    if (typed) throw new ApiError("invalid_request", `${what} can't be both replaced and removed: untick the box to replace it`);
+    return null;
+  }
+  if (raw === undefined || (sealed && raw === "")) return undefined;
+  return destination(raw, what, ownHosts);
 }
 
 const IOS_URL = "The iPhone URL";
@@ -505,8 +513,8 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
       if (!dest.ok) throw new ApiError("invalid_request", "The URL must be an absolute http or https URL with a DNS host name");
       changes.dest = dest.value;
     }
-    changes.ios = deviceChange(b.ios_url, b.clear_ios, IOS_URL, c.get("cfg").ownHosts);
-    changes.android = deviceChange(b.android_url, b.clear_android, ANDROID_URL, c.get("cfg").ownHosts);
+    changes.ios = deviceChange(b.ios_url, b.clear_ios, link.sealed === 1, IOS_URL, c.get("cfg").ownHosts);
+    changes.android = deviceChange(b.android_url, b.clear_android, link.sealed === 1, ANDROID_URL, c.get("cfg").ownHosts);
     // The form sends only what the person changed: the expiry changes only when "Keep the current expiry" was unticked.
     if (bool(b.keep_expiry) === false) changes.expiresAt = expiry(b.expires_at);
     if (b.note !== undefined) {

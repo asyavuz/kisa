@@ -208,7 +208,7 @@ through a redirect, and then opens matching links **without asking Kısa**.
     declaration of an app per site;
   - for Android, 1 to 5 SHA-256 certificate fingerprints;
   - 1 to 10 slug patterns;
-  - optionally a store page ("Device destinations", below).
+  - optionally a store page ("Device destinations", above).
 - **Patterns** are written without the prefix, which Kısa adds, so one app can
   never claim another's links. They hold letters, digits, `-` and `?`, which is
   any one character. `*` is refused, and so is a pattern of more than 25
@@ -296,7 +296,7 @@ a mobile app's store page), whether it comes from an app or an administrator.
 | ------ | ------------ |
 | Read (list, get, by-slug, stats) | The link belongs to the key's app. Sealed links show only limited fields (section 4) |
 | Create | The host of every destination is allowed for the key |
-| Change (`PATCH`, `DELETE`, `rewrite-origin`) | All of the following: the link belongs to the key's app; its **current** host is allowed for the key; any **new** host is allowed for the key; and the link is not a root slug. Root slugs are read-only for keys. The current host is that of `url`; to replace or clear a device destination, its own current host must be allowed too, and to delete a link, that of every destination. A key can so never undo what an administrator set elsewhere |
+| Change (`PATCH`, `DELETE`, `rewrite-origin`) | All of the following: the link belongs to the key's app; its **current** host is allowed for the key; any **new** host is allowed for the key; and the link is not a root slug. Root slugs are read-only for keys. For `PATCH` and `DELETE`, the current host is that of `url`; to replace or clear a device destination, its own current host must be allowed too, and to delete a link, that of every destination. For `rewrite-origin`, both hosts are those it names, whatever host a link's other destinations are on. A key can so never undo what an administrator set elsewhere |
 | Anything | The app is not suspended. A suspended app's keys get `403 app_suspended`, but its links keep redirecting |
 
 ### Key authentication
@@ -351,7 +351,7 @@ a mobile app's store page), whether it comes from an app or an administrator.
 | `GET /v1/links` | The app's links, newest first. `limit` (1–200, default 50), `cursor`, and optionally `origin`. Returns `links` and `next_cursor` (null on the last page) |
 | `GET /v1/links/{id}` | One link |
 | `GET /v1/links/by-slug/{slug}` | A chosen slug in the app's namespace. The slug is checked against `[A-Za-z0-9-]{1,64}` and lower-cased, then `/<prefix>/<slug>` is looked up. Root slugs are reached by ID |
-| `PATCH /v1/links/{id}` | Change `url`, `expires_at` or `note` |
+| `PATCH /v1/links/{id}` | Change `url`, `ios_url`, `android_url`, `expires_at` or `note` |
 | `DELETE /v1/links/{id}` | Delete the link and retire its path: `204`. Repeating it gets `404`, also when two deletes race: only the one that deleted the link gets `204` and an audit row |
 | `POST /v1/links/rewrite-origin` | Move links from one origin to another |
 | `GET /v1/links/{id}/stats` | Visits for one link |
@@ -654,6 +654,7 @@ CREATE INDEX links_app_origin  ON links (app_id, origin, created_at, id);  -- or
 CREATE INDEX links_app_origin_id ON links (app_id, origin, id);            -- rewrite, in ID order (0002)
 CREATE INDEX links_app_ios_origin     ON links (app_id, ios_origin, id)     WHERE ios_origin IS NOT NULL;     -- rewrite (0005)
 CREATE INDEX links_app_android_origin ON links (app_id, android_origin, id) WHERE android_origin IS NOT NULL; -- rewrite (0005)
+CREATE INDEX links_rewrite_marker ON links (updated_by) WHERE substr(updated_by, 1, 8) = 'rewrite:'; -- the links a rewrite has just moved; else empty (0005)
 CREATE UNIQUE INDEX links_app_urls_permanent                               -- replaces links_app_url_permanent (0005)
   ON links (app_id, url, COALESCE(ios_url, ''), COALESCE(android_url, '')) WHERE kind = 'generated' AND expires_at IS NULL;
 

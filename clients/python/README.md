@@ -115,9 +115,9 @@ timezone-aware; the client sends it in UTC. A string is sent unchanged.
 this call made the link (HTTP 201) and `False` when an identical link already
 existed (HTTP 200):
 
-- **No slug, no expiry** (a permanent generated link): one link per URL. Asking
-  again for the same URL returns the existing link.
-- **A chosen slug:** the same slug with the same URL, expiry and sealing returns
+- **No slug, no expiry** (a permanent generated link): one link per `url`,
+  `ios_url` and `android_url`. Asking again for the same three returns the existing link.
+- **A chosen slug:** the same slug with the same URLs, expiry and sealing returns
   the existing link, as long as it hasn't expired. The note isn't compared, and the existing note is kept.
   Anything else is a `slug_taken` error, whose `link` attribute holds the
   existing link when it belongs to your app. Use `update_link` to change it.
@@ -152,9 +152,9 @@ save(result.link.short_url, result.link.url)  # store them now
 ```
 
 **Only the response to `create_link` shows a sealed link's `slug`,
-`short_url` and `url`.** Every other response (get, list, by-slug, update,
+`short_url`, `url`, `ios_url` and `android_url`.** Every other response (get, list, by-slug, update,
 batch results, and the existing link in a `slug_taken` error) has `None` in
-those three fields, and keeps `origin`, `expires_at`, `note` and the
+those fields, and keeps `origin`, `expires_at`, `note` and the
 timestamps. Store what you need from the create result. Repeating the
 identical `create_link` returns the link with the fields filled in again,
 because you already know them. Create sealed links with `create_link`, not

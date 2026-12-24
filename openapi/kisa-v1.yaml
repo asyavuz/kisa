@@ -9,7 +9,7 @@ info:
 
     * Authenticate with an app key, either as `Authorization: Bearer <key>`
       or as `X-Api-Key: <key>` (not both).
-    * Request bodies are `application/json` of at most 16 KiB (64 KiB for a
+    * Request bodies are `application/json` of at most 16 KiB (160 KiB for a
       batch). Unknown fields are refused.
     * Errors are RFC 9457 problem details (`application/problem+json`) with
       a stable `code`. Besides the responses listed per operation, any
@@ -56,9 +56,9 @@ paths:
       summary: Create a link, or return the one that already matches
       description: |
         Without `slug`, Kısa generates a 7-character slug at the root. A
-        permanent generated link is reused for the same URL (200). With
+        permanent generated link is reused for the same destinations (200). With
         `slug`, the link lives at `/<prefix>/<slug>`: a live link with the
-        same slug and the same URL, expiry and sealing is returned as it is
+        same slug and the same destinations, expiry and sealing is returned as it is
         (200); anything else, including an expired link with that slug, is
         `slug_taken` (409). Use PATCH to change or extend a link.
       requestBody:
@@ -124,7 +124,7 @@ paths:
         Each item is handled as `POST /v1/links` would, in order, and has its
         own result. The request as a whole succeeds (200) even when items
         fail. Sealed links appear in the limited view: unlike a single create,
-        batch results never show their slug, short URL or URL. An item with
+        batch results never show their slug, short URL or destinations. An item with
         status 503 wasn't completed (the database failed or the request ran
         out of queries); it and any later items can be sent again. Before
         answering 503, the API checks whether the database saved the item

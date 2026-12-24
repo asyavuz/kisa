@@ -298,7 +298,7 @@ semantics are in [docs/decisions.md](docs/decisions.md) §3–5.
 | `POST /v1/links/batch` | Create 1 to 20 links, with one result each |
 | `GET /v1/links` | The app's links, newest first, paged, optionally by origin |
 | `GET /v1/links/{id}`, `GET /v1/links/by-slug/{slug}` | One link |
-| `PATCH /v1/links/{id}` | Change the URL, expiry or note |
+| `PATCH /v1/links/{id}` | Change the destinations, expiry or note |
 | `DELETE /v1/links/{id}` | Delete a link |
 | `POST /v1/links/rewrite-origin` | Move links from one origin to another, 200 at a time |
 | `GET /v1/stats`, `GET /v1/links/{id}/stats` | Visit counts, for apps with analytics on |
@@ -330,7 +330,7 @@ published to npm or PyPI; install them from this repository. A package called
   that open its links. See [Opening links in a mobile app](#opening-links-in-a-mobile-app).
 - **Links:** create, edit or delete any app's links, including root slugs.
   Find a link by its exact slug or ID. Sealed links show only their ID and
-  origin.
+  origin. A link can have its own URL for iPhone and for Android.
 - **Audit log:** every change, with who made it and the email they used. A
   deleted link can be restored from its `link.delete` entry, unless it was
   sealed. Every administrator, not only owners, can read it, and so sees the
@@ -568,7 +568,12 @@ its ID and origin, nothing more.
 
 **Can a link open my iPhone or Android app?**
 Yes, for the links you choose by the shape of their slug: see
-[Opening links in a mobile app](#opening-links-in-a-mobile-app).
+[Opening links in a mobile app](#opening-links-in-a-mobile-app). Phones without
+the app can go to its store page.
+
+**Can iPhone and Android visitors go to different places?**
+Yes: see
+[Different destinations for iPhone and Android](#different-destinations-for-iphone-and-android).
 
 **Can I move to a new short domain later?**
 Yes, and the old links keep working: see
