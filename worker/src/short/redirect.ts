@@ -96,9 +96,8 @@ export async function handleShort(
     target = await db
       .prepare(
         `SELECT l.id, l.kind, l.url, l.ios_url, l.android_url, l.expires_at, l.app_id, a.analytics,
-                (SELECT json_group_array(json_object('patterns', json(m.patterns), 'url', m.store_url)) FROM
-                   (SELECT patterns, store_url FROM mobile_apps
-                     WHERE app_id = l.app_id AND platform = ? AND store_url IS NOT NULL ORDER BY created_at, id) m) AS stores
+                (SELECT json_group_array(json_object('patterns', json(m.patterns), 'url', m.store_url) ORDER BY m.created_at, m.id)
+                   FROM mobile_apps m WHERE m.app_id = l.app_id AND m.platform = ? AND m.store_url IS NOT NULL) AS stores
            FROM links l JOIN apps a ON a.id = l.app_id WHERE l.path = ?`,
       )
       .bind(platform, path)

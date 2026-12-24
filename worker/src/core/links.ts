@@ -98,8 +98,9 @@ function sameUrls(a: Urls, b: Urls): boolean {
 /** An app's permanent generated link to these destinations: links_app_urls_permanent allows one. */
 function permanentTo(appId: string, urls: Pick<Urls, "url" | "ios_url" | "android_url">): Fragment {
   return {
-    sql: "app_id = ? AND url = ? AND ios_url IS ? AND android_url IS ? AND kind = 'generated' AND expires_at IS NULL",
-    params: [appId, urls.url, urls.ios_url, urls.android_url],
+    // Written as the index has them, so that D1 looks the one link up by all three.
+    sql: "app_id = ? AND url = ? AND COALESCE(ios_url, '') = ? AND COALESCE(android_url, '') = ? AND kind = 'generated' AND expires_at IS NULL",
+    params: [appId, urls.url, urls.ios_url ?? "", urls.android_url ?? ""],
   };
 }
 
@@ -401,6 +402,9 @@ function onOrigin(appId: string, origin: string, after: string, last: string): F
   };
 }
 
+/** The links that carry a rewrite's marker. The first term is the condition of the index links_rewrite_marker, which D1 uses only if it is written alike. */
+const MARKED = "substr(updated_by, 1, 8) = 'rewrite:' AND updated_by = ?";
+
 /** The first page of the same links after an ID, in ID order. */
 const REWRITE_FIRST = `
   SELECT id FROM (SELECT id FROM links WHERE app_id = ? AND origin = ? AND kind <> 'root' AND id > ? ORDER BY id LIMIT ${REWRITE_PAGE})
@@ -425,9 +429,6 @@ export async function rewriteOrigin(db: Db, actor: Actor, appId: string, from: s
   // batch, so the audit row lists exactly them, never a link another write moved meanwhile.
   const marker = `rewrite:${randomFrom(SLUG_ALPHABET, 20)}`;
   const there = onOrigin(appId, from, after, last);
-  // The moved links have a destination on the new origin: naming it lets the statements after the
-  // move read only those, not every link of the app in the range.
-  const moved = onOrigin(appId, to, after, last);
 
   const results = await db.batch([
     db.stmt(
@@ -450,13 +451,11 @@ export async function rewriteOrigin(db: Db, actor: Actor, appId: string, from: s
     db.stmt(
       `${AUDIT_INSERT}
        SELECT ?, ?, ?, 'links.rewrite', ?, json_object('from', ?, 'to', ?, 'ids',
-              (SELECT json_group_array(id) FROM links WHERE id IN (${moved.sql}) AND updated_by = ?))
-       WHERE EXISTS (SELECT 1 FROM links WHERE id IN (${moved.sql}) AND updated_by = ?)`,
-      now, tag, actorIdentity(actor), appId, from, to,
-      ...moved.params, marker,
-      ...moved.params, marker,
+              (SELECT json_group_array(id) FROM links WHERE ${MARKED}))
+       WHERE EXISTS (SELECT 1 FROM links WHERE ${MARKED})`,
+      now, tag, actorIdentity(actor), appId, from, to, marker, marker,
     ),
-    db.stmt(`UPDATE links SET updated_by = ? WHERE id IN (${moved.sql}) AND updated_by = ?`, tag, ...moved.params, marker),
+    db.stmt(`UPDATE links SET updated_by = ? WHERE ${MARKED}`, tag, marker),
     // The links of the range this request left on the old origin, read in the same transaction:
     // a link created or moved there afterwards is no business of this call.
     db.stmt(`SELECT * FROM links WHERE id IN (${there.sql}) ORDER BY id`, ...there.params),

@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createLink } from "../src/core/links";
 import { checkDestination } from "../src/lib/urls";
+import { base64UrlDecode } from "../src/lib/encoding";
 import { visitorPlatform } from "../src/lib/ua";
 import { admin, api, API, body, bulkLinks, call, harness, hookedD1, meteredD1, resetDb, seed, SHORT, T0, type Harness, type Seed } from "./helpers";
 
@@ -126,8 +127,10 @@ describe("store pages", () => {
   it("come from the oldest matching app that has one", async () => {
     await mobile(iosApp("none", ["?????"], null));
     await mobile(iosApp("other", ["zzzzz"], "https://example.com/other"));
-    await mobile(iosApp("first", ["ab???"], STORE));
-    await mobile(iosApp("second", ["?????"], "https://example.com/second"));
+    await mobile(iosApp("newer", ["?????"], "https://example.com/newer"));
+    await mobile(iosApp("older", ["ab???"], STORE));
+    // The older one was added last and sorts last by its identifier: only its age puts it first.
+    await env.DB.prepare("UPDATE mobile_apps SET created_at = 1 WHERE identifier LIKE '%.older'").run();
     const l = await make({ url: WEB, slug: "ab3de" });
     expect(await goes(l.short_url, UA.iphone)).toBe(STORE);
   });
@@ -187,6 +190,19 @@ describe("device destinations through the API", () => {
     await make({ url: WEB, slug: "ab3de", ios_url: IOS });
     expect((await api(h, s.keyA, "POST", "/v1/links", { url: WEB, slug: "ab3de", ios_url: IOS })).status).toBe(200);
     expect((await api(h, s.keyA, "POST", "/v1/links", { url: WEB, slug: "ab3de" })).status).toBe(409);
+  });
+
+  it("are looked up by all three, not by reading every link to the same url", async () => {
+    await bulkLinks(500);
+    await env.DB.batch([
+      env.DB.prepare("PRAGMA defer_foreign_keys = on"),
+      env.DB.prepare("UPDATE paths SET kind = 'generated'"),
+      env.DB.prepare("UPDATE links SET kind = 'generated', url = ?, ios_url = 'https://example.com/i' || id, ios_origin = 'https://example.com'").bind(WEB),
+    ]);
+    const meter = { rowsRead: 0 };
+    const res = await call(h, "POST", `https://${API}/v1/links`, { headers: { authorization: `Bearer ${s.keyA}` }, json: { url: WEB, ios_url: IOS }, env: { DB: meteredD1(env.DB, meter) } });
+    expect(res.status).toBe(201);
+    expect(meter.rowsRead).toBeLessThan(100);
   });
 
   it("find the winner of a race to the same link, not one that differs in a phone's URL", async () => {
@@ -312,6 +328,20 @@ describe("rewrite-origin and device destinations", () => {
     expect(await body(res)).toEqual({ updated: 1, skipped: [], next: null });
     expect(meter.rowsRead).toBeLessThan(200);
   });
+
+  it("reads a few rows to move one URL to an origin that most links are on already", async () => {
+    await bulkLinks(1500);
+    const { origin } = (await env.DB.prepare("SELECT origin, COUNT(*) AS n FROM links GROUP BY origin").first<{ origin: string; n: number }>()) ?? { origin: "" };
+    await env.DB.prepare("UPDATE links SET ios_url = ?, ios_origin = ? WHERE id = (SELECT MAX(id) FROM links)").bind(`${OLD}/x`, OLD).run();
+    const meter = { rowsRead: 0 };
+    const res = await call(h, "POST", `https://${API}/v1/links/rewrite-origin`, {
+      headers: { authorization: `Bearer ${s.keyA}` },
+      json: { from: OLD, to: origin },
+      env: { DB: meteredD1(env.DB, meter) },
+    });
+    expect(await body(res)).toEqual({ updated: 1, skipped: [], next: null });
+    expect(meter.rowsRead).toBeLessThan(200);
+  });
 });
 
 describe("device destinations in the panel", () => {
@@ -364,6 +394,14 @@ describe("a sealed link's form", () => {
     expect(field("clear_ios")).toContain('type="checkbox"');
     expect(field("android_url")).toContain("data-nullable");
     expect(field("clear_android")).toBe("");
+
+    const save = async (json: Record<string, unknown>) => (await admin(h, OWNER, "PATCH", `/api/links/${id}`, { json })).status;
+    const now = () => env.DB.prepare("SELECT ios_url FROM links WHERE id = ?").bind(id).first("ios_url");
+    expect(await save({ ios_url: "" })).toBe(200);
+    expect(await save({ ios_url: DROID, clear_ios: true })).toBe(400);
+    expect(await now()).toBe(IOS);
+    expect(await save({ clear_ios: true })).toBe(200);
+    expect(await now()).toBeNull();
   });
 });
 
@@ -380,19 +418,25 @@ describe("leak sweep", () => {
     const hash = await env.DB.prepare("SELECT key_hash FROM api_keys WHERE id = ?").bind(s.keyAId).first<string>("key_hash");
     const secrets = [slug, "hush-", s.keyA, s.keyA.slice(18), hash ?? "?"];
     const seen: [string, string][] = [];
-    const look = async (what: string, res: Response): Promise<void> => {
+    const look = async (what: string, res: Response, status = 200): Promise<void> => {
+      expect(res.status, what).toBe(status);
       seen.push([what, `${JSON.stringify([...res.headers])}${await res.text()}`]);
     };
     const key = (method: string, path: string, json?: unknown) => api(h, s.keyA, method, path, json);
-    await look("list", await key("GET", "/v1/links?limit=1"));
+    const first = await key("GET", "/v1/links?limit=1");
+    const { next_cursor } = await body<{ next_cursor: string }>(first.clone());
+    seen.push(["cursor", base64UrlDecode(next_cursor) ?? ""]);
+    expect(seen[0]?.[1]).toContain("lnk_");
+    await look("list", first);
     await look("list all", await key("GET", "/v1/links"));
     await look("get", await key("GET", `/v1/links/${id}`));
     await look("by-slug", await key("GET", `/v1/links/by-slug/${slug}`));
-    await look("conflict", await key("POST", "/v1/links", { ...sealed, ios_url: null }));
-    await look("batch", await key("POST", "/v1/links/batch", { links: [sealed, { ...sealed, android_url: null }] }));
+    await look("conflict", await key("POST", "/v1/links", { ...sealed, ios_url: null }), 409);
+    await look("batch", await key("POST", "/v1/links/batch", { links: [sealed, { ...sealed, android_url: null }, { ...sealed, slug: `${slug}2` }] }));
     await look("patch", await key("PATCH", `/v1/links/${id}`, { note: "n", ios_url: "https://example.com/hush-new" }));
     await look("rewrite", await key("POST", "/v1/links/rewrite-origin", { from: "https://example.com", to: "https://x.example.org" }));
     await look("me", await key("GET", "/v1/me"));
+    h.env.VISITS_SQL = { query: () => Promise.resolve({ data: [], meta: [], rows: 0 }) } as unknown as AnalyticsSQLBinding;
     await look("stats", await key("GET", "/v1/stats"));
     await look("link stats", await key("GET", `/v1/links/${id}/stats`));
     for (const path of ["/", "/apps/alpha", "/apps/alpha/keys", "/apps/alpha/settings", "/apps/alpha/stats", `/links/${id}`, `/links/${again.id}`, "/admins"]) {
@@ -403,7 +447,7 @@ describe("leak sweep", () => {
     expect(cleared.status).toBe(200);
     expect(await env.DB.prepare("SELECT android_url, android_origin FROM links WHERE id = ?").bind(id).first()).toEqual({ android_url: null, android_origin: null });
     expect(await env.DB.prepare("SELECT ios_url FROM links WHERE id = ?").bind(id).first("ios_url")).toBe("https://x.example.org/hush-new");
-    await look("delete", await key("DELETE", `/v1/links/${id}`));
+    await look("delete", await key("DELETE", `/v1/links/${id}`), 204);
     await look("/audit", await admin(h, OWNER, "GET", "/audit"));
     for (const path of ["/.well-known/apple-app-site-association", "/.well-known/assetlinks.json", "/robots.txt"]) await look(path, await call(h, "GET", `https://${SHORT}${path}`));
     seen.push(["audit log", JSON.stringify((await env.DB.prepare("SELECT * FROM audit_log").all()).results)]);
