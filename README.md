@@ -5,12 +5,20 @@
 Kısa (Turkish for "short"; `kisa` in identifiers) is a small URL shortener
 that runs entirely on Cloudflare. Several of your apps share one short domain;
 each app gets its own API keys, sees only its own links, and can link only to
-the hosts you allow it.
+the hosts you allow it. Its links can open your iPhone and Android apps, too.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/asyavuz/kisa)
 
 - **Per-app keys:** each key is stored only as a SHA-256 hash and checked in
   constant time. Keys are limited to an allowlist of destination hosts.
+- **Opens your mobile apps:** a short link, scanned or tapped, can open your
+  iPhone or Android app directly (Universal Links and Android App Links). Kısa
+  serves the two files phones check, on your own domain, for up to 20 mobile
+  apps in each app: [Opening links in a mobile app](#opening-links-in-a-mobile-app).
+- **A destination for each device:** phones without the app can go to its store
+  page, set once for all its links, and any link can have its own URL for iPhone
+  and for Android:
+  [Different destinations](#different-destinations-for-iphone-and-android).
 - **Your own names:** generated slugs live at the root (`/x7k2p9q`), and each
   app's chosen slugs live under its own prefix (`/k/cv`). Administrators can
   also create root slugs (`/cv`).
@@ -338,7 +346,8 @@ published to npm or PyPI; install them from this repository. A package called
 
 ### Opening links in a mobile app
 
-A phone can open a short link, scanned or tapped, straight in your app. Kısa
+A phone can open a short link, scanned or tapped, straight in your app: what
+Apple calls Universal Links and Android calls App Links, or deep links. Kısa
 tells phones which apps may do that, and for which links.
 
 1. In the panel, open the app's **Settings** tab and add the mobile app:
