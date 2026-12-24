@@ -7,6 +7,10 @@ info:
     The app API of a Kısa installation. Every installation is private to its
     operator: the hosts below are placeholders for the operator's own.
 
+    A link can send iPhone and Android visitors to URLs of their own
+    (`ios_url`, `android_url`). Which links open a mobile app is set in the
+    admin panel, not here.
+
     * Authenticate with an app key, either as `Authorization: Bearer <key>`
       or as `X-Api-Key: <key>` (not both).
     * Request bodies are `application/json` of at most 16 KiB (160 KiB for a
