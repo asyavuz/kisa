@@ -731,9 +731,8 @@ them.
   run, monitor or support anyone's installation, and issues and pull requests
   may go unanswered.
 - **No guarantee of security or availability.** The code is tested,
-  but no test finds everything, and links
-  stop working when the Free plan's daily limits run out (see
-  [Limits and plans](#limits-and-plans)). Don't rely on Kısa where an outage
+  but no test finds everything, and links stop working when the Free plan's
+  daily limits run out (see [Limits and plans](#limits-and-plans)). Don't rely on Kısa where an outage
   or a mistake could cause harm.
 - **Not affiliated with Cloudflare.** Kısa is an independent project, not
   made, endorsed or supported by Cloudflare, Inc. Cloudflare, Workers and the
