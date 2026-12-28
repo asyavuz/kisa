@@ -487,7 +487,7 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
 
   admin.post("/api/keys/:id/rotate", async (c) => {
     const k = await rotateKey(c.get("db"), c.get("session"), c.req.param("id"), c.get("now"));
-    return c.json({ secret: k.key, secret_title: "The key is rotated", secret_label: "Copy the new key now. It won't be shown again. The old key works until you revoke it." });
+    return c.json({ secret: k.key, secret_title: "The key is rotated", secret_label: "Copy the new key now. It won't be shown again. The old key no longer works." });
   });
 
   admin.post("/api/keys/:id/revoke", async (c) => {

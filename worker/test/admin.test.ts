@@ -268,14 +268,41 @@ describe("managing apps, keys and links", () => {
     expect(res.status).toBe(400);
   });
 
-  it("rotates a key, leaving the old one working until revoked", async () => {
+  it("rotates a key, which revokes the old one at once", async () => {
     const s = await seed(h);
     const rotated = await body<{ secret: string }>(await admin(h, "owner@example.com", "POST", `/api/keys/${s.keyAId}/rotate`, { json: {} }));
     expect((await api(h, rotated.secret, "GET", "/v1/me")).status).toBe(200);
-    expect((await api(h, s.keyA, "GET", "/v1/me")).status).toBe(200);
-    await admin(h, "owner@example.com", "POST", `/api/keys/${s.keyAId}/revoke`, { json: {} });
     expect((await api(h, s.keyA, "GET", "/v1/me")).status).toBe(401);
-    expect((await api(h, rotated.secret, "GET", "/v1/me")).status).toBe(200);
+
+    const id = rotated.secret.split("_")[1]!;
+    const keys = await env.DB.prepare("SELECT id, label, allowed_hosts, revoked_at IS NULL AS live FROM api_keys WHERE app_id = 'alpha' ORDER BY live").all<{ id: string; label: string; allowed_hosts: string; live: number }>();
+    expect(keys.results.map((k) => [k.id, k.live])).toEqual([[s.keyAId, 0], [id, 1]]);
+    expect(keys.results[1]!.label).toBe(keys.results[0]!.label);
+    expect(keys.results[1]!.allowed_hosts).toBe(keys.results[0]!.allowed_hosts);
+    const audit = await env.DB.prepare("SELECT action, target FROM audit_log WHERE target IN (?, ?) AND actor LIKE 'admin:%' ORDER BY id DESC LIMIT 3").bind(s.keyAId, id).all<{ action: string; target: string }>();
+    expect(audit.results.toReversed()).toEqual([
+      { action: "key.create", target: id },
+      { action: "key.rotate", target: id },
+      { action: "key.revoke", target: s.keyAId },
+    ]);
+  });
+
+  it("rotates a key only once, even when asked twice at the same moment", async () => {
+    const s = await seed(h);
+    const rotate = () => admin(h, "owner@example.com", "POST", `/api/keys/${s.keyAId}/rotate`, { json: {} });
+    const statuses = (await Promise.all([rotate(), rotate()])).map((r) => r.status);
+    expect(statuses.toSorted((a, b) => a - b)).toEqual([200, 409]);
+    expect((await rotate()).status).toBe(409);
+    const live = await env.DB.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE app_id = 'alpha' AND revoked_at IS NULL").first<{ n: number }>();
+    expect(live?.n).toBe(1);
+  });
+
+  it("warns before rotating that the old key stops working", async () => {
+    const s = await seed(h);
+    const html = await (await page("/apps/alpha/keys", await token("owner@example.com"))).text();
+    const form = html.split("<form").find((f) => f.includes(`/api/keys/${s.keyAId}/rotate`));
+    expect(form).toContain('data-confirm-title="Rotate this key?"');
+    expect(form).toContain("is revoked immediately");
   });
 
   it("suspends an app, which stops its keys but not its links", async () => {

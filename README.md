@@ -455,9 +455,15 @@ at that tag.
 
 ### Rotating a key
 
-1. In the app's **Keys** tab, choose **Rotate**. You get a new key with the same label
-   and hosts. The old key keeps working.
-2. Deploy the new key to the app.
+In the app's **Keys** tab, choose **Rotate**. You get a new key with the same
+label and hosts, and **the old key stops working at once**: the app's requests
+fail until you deploy the new key to it. Do this when a key may be in the wrong
+hands.
+
+To change keys without a break:
+
+1. Create a **New key** with the same hosts.
+2. Deploy it to the app.
 3. Check that the new key's **Last used** time is moving, and the old key's
    has stopped.
 4. **Revoke** the old key.

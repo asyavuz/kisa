@@ -429,6 +429,14 @@ export function revokeConfirm(k: { id: string; label: string | null }): Record<s
   return confirmWith(`Revoke this key?`, `Anything using the ${keyName(k)} stops working immediately. This can't be undone.`, "Revoke key");
 }
 
+function rotateConfirm(k: { id: string; label: string | null }): Record<string, string> {
+  return confirmWith(
+    "Rotate this key?",
+    `The ${keyName(k)} is revoked immediately, and you get a new one with the same label and hosts. Anything using the old key fails until you give it the new one. This can't be undone.`,
+    "Rotate key",
+  );
+}
+
 const HostList: FC<{ hosts: string[] }> = ({ hosts }) => (
   <ul class="hosts">
     {hosts.map((h) => (
@@ -496,7 +504,7 @@ const KeyCard: FC<{ k: KeyListRow }> = ({ k }) => {
           <Icon name="pencil" />
           Edit hosts<Vh> of key {k.id}</Vh>
         </Opens>
-        <ActButton api={`/api/keys/${k.id}/rotate`} class="small">
+        <ActButton api={`/api/keys/${k.id}/rotate`} confirm={rotateConfirm(k)} class="small">
           <Icon name="rotate" />
           Rotate<Vh> key {k.id}</Vh>
         </ActButton>
@@ -625,7 +633,7 @@ export const AppKeysPage: FC<{ app: AppSummary; keys: KeyListRow[]; shortHost: s
         </ul>
       )}
       <Note>
-        <p>Rotating creates a new key with the same label and hosts, and the old key keeps working. Deploy the new key, check that the old one is no longer used, then revoke it.</p>
+        <p>Rotating replaces a key at once: the old one stops working. To change keys without a break, create a new key, deploy it, check that the old one is no longer used, then revoke it.</p>
       </Note>
       {revoked.length > 0 && <RevokedKeys keys={revoked} />}
       <NewKeyDialog appId={app.id} />

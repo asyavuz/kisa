@@ -230,14 +230,13 @@ function cleanKeyLabel(label: string | null): string | null {
   return label === null ? null : withoutControls(label).trim().slice(0, 80) || null;
 }
 
-/** A new key for an app. `replaces`: the key it rotates, recorded in the same batch. */
-export async function createKey(db: Db, s: Session, appId: string, label: string | null, hosts: string[], now: number, replaces?: string): Promise<{ id: string; key: string }> {
+/** A new key for an app. */
+export async function createKey(db: Db, s: Session, appId: string, label: string | null, hosts: string[], now: number): Promise<{ id: string; key: string }> {
   const app = await db.first<AppRow>("SELECT * FROM apps WHERE id = ?", appId);
   if (!app) throw new ApiError("not_found");
   const cleanLabel = cleanKeyLabel(label);
   const k = await generateKey();
   const g = guard(s.actor);
-  const created: Fragment = { sql: "EXISTS (SELECT 1 FROM api_keys WHERE id = ?)", params: [k.id] };
   await db.batch([
     db.stmt(
       `INSERT INTO api_keys (id, app_id, label, key_hash, allowed_hosts, created_at, created_by) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${g.sql}`,
@@ -247,7 +246,6 @@ export async function createKey(db: Db, s: Session, appId: string, label: string
       `${AUDIT_INSERT} SELECT ?, ?, ?, 'key.create', ?, ? WHERE EXISTS (SELECT 1 FROM api_keys WHERE id = ?)`,
       now, `admin:${s.admin.id}`, s.email, k.id, JSON.stringify({ app_id: appId, label: cleanLabel, allowed_hosts: hosts }), k.id,
     ),
-    ...(replaces === undefined ? [] : [auditIf(db, s, "key.rotate", k.id, { replaces }, now, created)]),
   ]);
   const ok = await db.first<{ id: string }>("SELECT id FROM api_keys WHERE id = ?", k.id);
   if (!ok) throw new ApiError("unauthorized");
@@ -268,11 +266,34 @@ async function loadKey(db: Db, id: string): Promise<KeyRow> {
   return row;
 }
 
-/** A new key with the same app, label and hosts. The old key stays valid until revoked. */
+/**
+ * Replaces a key: a new one with the same app, label and hosts, and the old one revoked, in one
+ * batch. Both happen or neither does, so a rotation never leaves two keys working, or none.
+ */
 export async function rotateKey(db: Db, s: Session, id: string, now: number): Promise<{ id: string; key: string }> {
   const old = await loadKey(db, id);
-  const hosts = JSON.parse(old.allowed_hosts) as string[];
-  return createKey(db, s, old.app_id, old.label, hosts, now, old.id);
+  if (old.revoked_at !== null) throw new ApiError("edit_conflict", "This key is already revoked: create a new one instead");
+  const k = await generateKey();
+  const g = guard(s.actor);
+  // The old key as this request read it: rotated or revoked meanwhile, it isn't replaced again, and
+  // hosts narrowed meanwhile don't come back with the new key.
+  const live = allOf(
+    { sql: "EXISTS (SELECT 1 FROM api_keys WHERE id = ? AND revoked_at IS NULL AND label IS ? AND allowed_hosts = ?)", params: [id, old.label, old.allowed_hosts] },
+    g,
+  );
+  const outcome = await db.batchThenFirst<{ done: number }>([
+    auditIf(db, s, "key.create", k.id, { app_id: old.app_id, label: old.label, allowed_hosts: JSON.parse(old.allowed_hosts) as unknown }, now, live),
+    auditIf(db, s, "key.rotate", k.id, { replaces: id }, now, live),
+    auditIf(db, s, "key.revoke", id, { app_id: old.app_id }, now, live),
+    db.stmt(
+      `INSERT INTO api_keys (id, app_id, label, key_hash, allowed_hosts, created_at, created_by) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${live.sql}`,
+      k.id, old.app_id, old.label, k.hash, old.allowed_hosts, now, s.admin.id, ...live.params,
+    ),
+    db.stmt("UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM api_keys WHERE id = ?)", now, id, k.id),
+    db.stmt("SELECT EXISTS (SELECT 1 FROM api_keys WHERE id = ?) AS done", k.id),
+  ]);
+  if (outcome?.done !== 1) await writeRefused(db, s);
+  return { id: k.id, key: k.key };
 }
 
 export async function revokeKey(db: Db, s: Session, id: string, now: number): Promise<void> {

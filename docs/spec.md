@@ -942,8 +942,9 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
   - the API base URL, to copy: `https://<API_HOST>` for the clients, which add
     `/v1` themselves, and `https://<API_HOST>/v1` for direct calls;
   - create (the key is shown once);
-  - **rotate**: a new key with the same app, label and hosts; the old one stays
-    valid until you revoke it;
+  - **rotate**, after a warning: a new key with the same app, label and hosts,
+    and the old one is revoked in the same batch. A key already revoked, or
+    changed meanwhile, answers `409` and nothing changes;
   - list with creator and last use;
   - revoke;
   - edit allowed hosts.
@@ -1023,8 +1024,9 @@ The README documents each of these procedures.
   - Once links have device destinations, a Worker from before 0005 ignores them,
     and takes such a link for one without. Don't go back to one.
   - The Custom Domains must have no existing DNS record.
-- **Key rotation:** rotate in the panel, deploy the new key to the app, check
-  its `last_used_at`, then revoke the old key.
+- **Key rotation:** rotating in the panel revokes the old key at once, so the
+  app fails until it has the new one. To change keys without a break, create a
+  second key, deploy it, check its `last_used_at`, then revoke the old key.
 - **Changing the short domain:** add the new host, move the old one to
   `SHORT_HOST_ALIASES`, and keep it for as long as printed labels exist.
 - **Restoring D1 with Time Travel:**
