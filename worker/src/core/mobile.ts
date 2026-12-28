@@ -9,7 +9,7 @@ import { checkDestination } from "../lib/urls";
 import { auditIf, type Session } from "./admin";
 import type { Db } from "./db";
 import { guardFailure } from "./links";
-import { guard, type Fragment, type LinkRow } from "./types";
+import { allOf, appExists, guard, type Fragment, type LinkRow } from "./types";
 
 export const MAX_MOBILE_APPS = 20;
 
@@ -107,7 +107,7 @@ function taken(): ApiError {
 }
 
 export async function addMobileApp(db: Db, s: Session, appId: string, platform: Platform, input: MobileAppInput, ownHosts: Set<string>, now: number): Promise<void> {
-  const app = await db.first<{ id: string }>("SELECT id FROM apps WHERE id = ?", appId);
+  const app = await db.first<{ id: string }>("SELECT id FROM apps WHERE id = ? AND deleted_at IS NULL", appId);
   if (!app) throw new ApiError("not_found");
   const row = {
     app_id: appId,
@@ -118,7 +118,7 @@ export async function addMobileApp(db: Db, s: Session, appId: string, platform: 
     store_url: storeOf(input.store_url, ownHosts),
   };
   const id = newMobileId();
-  const g = guard(s.actor);
+  const g = allOf(guard(s.actor), appExists(appId));
   const outcome = await db.batchThenFirst<{ done: number }>([
     db.stmt(
       `INSERT INTO mobile_apps (id, app_id, platform, identifier, fingerprints, patterns, store_url, version, created_at, created_by, updated_at, updated_by)
@@ -130,7 +130,7 @@ export async function addMobileApp(db: Db, s: Session, appId: string, platform: 
     db.stmt("SELECT changes() AS done"),
   ]);
   if (outcome?.done === 1) return;
-  const failed = await guardFailure(db, s.actor);
+  const failed = await guardFailure(db, s.actor, appId);
   if (failed) throw new ApiError(failed);
   if (await identifierTaken(db, platform, row.identifier, id)) throw taken();
   throw new ApiError("invalid_request", `An app can have at most ${MAX_MOBILE_APPS} mobile apps`);

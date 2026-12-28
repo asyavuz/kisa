@@ -24,5 +24,7 @@ README, "Versions").
   the slug patterns you choose. Its store page catches phones without the app.
 - `ios_url` and `android_url`: a link can send iPhone and Android visitors to
   destinations of their own.
+- Deleting an app: its links and keys stop for good, and its ID and prefix are
+  never used again.
 - TypeScript and Python clients.
 - `GET /v1/me` reports the version of Kısa that answered.

@@ -50,7 +50,7 @@ export async function setIcon(db: Db, s: Session, appId: string, png: Uint8Array
   const outcome = await db.batchThenFirst<{ done: number }>([
     db.stmt(
       `INSERT INTO app_icons (app_id, tag, png, updated_at, updated_by)
-       SELECT id, ?, ?, ?, ? FROM apps WHERE id = ? AND ${g.sql}
+       SELECT id, ?, ?, ?, ? FROM apps WHERE id = ? AND deleted_at IS NULL AND ${g.sql}
        ON CONFLICT (app_id) DO UPDATE SET tag = excluded.tag, png = excluded.png, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
       tag, png, now, s.admin.id, appId, ...g.params,
     ),

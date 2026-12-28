@@ -13,7 +13,7 @@ import { GENERATED_LENGTH } from "../lib/paths";
 import { MAX_URL_LENGTH, type Destination } from "../lib/urls";
 import { AUDIT_INSERT, linkDetail } from "./audit";
 import { DbUnavailable, type Db } from "./db";
-import { actorIdentity, actorTag, guard, type Actor, type Fragment, type LinkKind, type LinkRow } from "./types";
+import { actorIdentity, actorTag, allOf, appExists, guard, type Actor, type Fragment, type LinkKind, type LinkRow } from "./types";
 
 export const MIN_EXPIRY_MS = 60_000;
 const GENERATE_ATTEMPTS = 5;
@@ -58,8 +58,8 @@ interface PathProbe {
   p_retired: number | null;
 }
 
-/** Why a guarded write did nothing, if it was the guard. */
-export async function guardFailure(db: Db, actor: Actor): Promise<ErrorCode | null> {
+/** Why a guarded write did nothing, if it was the guard, or `appId` given, that app being deleted. */
+export async function guardFailure(db: Db, actor: Actor, appId: string | null = null): Promise<ErrorCode | null> {
   if (actor.type === "key") {
     const r = await db.first<{ revoked_at: number | null; suspended_at: number | null }>(
       "SELECT k.revoked_at, a.suspended_at FROM api_keys k JOIN apps a ON a.id = k.app_id WHERE k.id = ?",
@@ -69,12 +69,15 @@ export async function guardFailure(db: Db, actor: Actor): Promise<ErrorCode | nu
     if (r.suspended_at !== null) return "app_suspended";
     return null;
   }
-  const r = await db.first<{ disabled_at: number | null; holds: number }>(
-    "SELECT disabled_at, EXISTS (SELECT 1 FROM admin_identities WHERE admin_id = admins.id AND email = ?) AS holds FROM admins WHERE id = ?",
+  const r = await db.first<{ disabled_at: number | null; holds: number; app_deleted: number }>(
+    `SELECT disabled_at, EXISTS (SELECT 1 FROM admin_identities WHERE admin_id = admins.id AND email = ?) AS holds,
+            EXISTS (SELECT 1 FROM apps WHERE id = ? AND deleted_at IS NOT NULL) AS app_deleted FROM admins WHERE id = ?`,
     actor.email,
+    appId,
     actor.adminId,
   );
-  return r?.disabled_at === null && r.holds === 1 ? null : "unauthorized";
+  if (r?.disabled_at !== null || r.holds !== 1) return "unauthorized";
+  return r.app_deleted === 1 ? "not_found" : null;
 }
 
 /** A link's destinations, as its row holds them. */
@@ -118,7 +121,7 @@ function classify(row: LinkRow, input: CreateInput, now: number): CreateOutcome 
 }
 
 function linkInsert(db: Db, actor: Actor, appId: string, id: string, path: string, input: CreateInput, now: number): D1PreparedStatement {
-  const g = guard(actor);
+  const g = allOf(guard(actor), appExists(appId));
   const tag = actorTag(actor);
   const u = urlsOf(input);
   return db.stmt(
@@ -191,7 +194,7 @@ async function createNamed(db: Db, actor: Actor, appId: string, input: CreateInp
   if (early) return early;
 
   const id = newLinkId();
-  const g = guard(actor);
+  const g = allOf(guard(actor), appExists(appId));
   const detail = await linkDetail({ id, app_id: appId, kind: input.kind, sealed: input.sealed ? 1 : 0, path, ...urlsOf(input), expires_at: input.expiresAt, note: input.note });
   let row: LinkRow | null;
   try {
@@ -213,7 +216,7 @@ async function createNamed(db: Db, actor: Actor, appId: string, input: CreateInp
 
   if (row?.id === id) return { kind: "created", row };
   if (row) return row.app_id === appId ? classify(row, input, now) : CONFLICT;
-  const failed = await guardFailure(db, actor);
+  const failed = await guardFailure(db, actor, appId);
   return failed ? { kind: "error", code: failed } : CONFLICT;
 }
 
@@ -231,7 +234,7 @@ async function afterMiss(db: Db, actor: Actor, appId: string, input: CreateInput
     const raced = await findPermanent(db, appId, input);
     if (raced) return { kind: "existing", row: raced };
   }
-  const failed = await guardFailure(db, actor);
+  const failed = await guardFailure(db, actor, appId);
   return failed ? { kind: "error", code: failed } : null;
 }
 
@@ -258,7 +261,7 @@ async function createGenerated(db: Db, actor: Actor, appId: string, input: Creat
   const early = tooSoon(input, now);
   if (early) return early;
 
-  const g = guard(actor);
+  const g = allOf(guard(actor), appExists(appId));
   for (let attempt = 0; attempt < GENERATE_ATTEMPTS; attempt++) {
     if (db.remaining() < QUERIES_PER_ATTEMPT) break;
     const path = randomFrom(SLUG_ALPHABET, GENERATED_LENGTH);
@@ -495,6 +498,7 @@ export async function restoreLink(
   const tag = actorTag(actor);
   const free: Fragment[] = [
     guard(actor),
+    appExists(detail.app_id),
     { sql: "EXISTS (SELECT 1 FROM paths WHERE path = ? AND app_id = ? AND kind = ?)", params: [detail.path, detail.app_id, detail.kind] },
     { sql: "NOT EXISTS (SELECT 1 FROM links WHERE path = ? OR id = ?)", params: [detail.path, detail.id] },
   ];
@@ -502,7 +506,7 @@ export async function restoreLink(
     const same = permanentTo(detail.app_id, detail);
     free.push({ sql: `NOT EXISTS (SELECT 1 FROM links WHERE ${same.sql})`, params: same.params });
   }
-  const restorable: Fragment = { sql: free.map((f) => f.sql).join(" AND "), params: free.flatMap((f) => f.params) };
+  const restorable = allOf(...free);
   const restored = {
     id: detail.id,
     path: detail.path,
@@ -528,6 +532,7 @@ export async function restoreLink(
   const created = (results[3]?.results[0] as { created: number } | undefined)?.created === 1;
   const row = (results[4]?.results[0] as LinkRow | undefined) ?? null;
   if (created && row) return { kind: "created", row };
-  const failed = await guardFailure(db, actor);
+  const failed = await guardFailure(db, actor, detail.app_id);
+  if (failed === "not_found") return { kind: "error", code: failed, detail: "The link can't be restored: its app is deleted" };
   return failed ? { kind: "error", code: failed } : { kind: "conflict", row: null };
 }

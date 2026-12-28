@@ -113,8 +113,13 @@ match:
   - An administrator can reuse a retired root path, for any app.
   - A generated path is reused only when an administrator restores the deleted
     link (section 8).
-- **Apps are never deleted.** Prefixes never change, so a printed label can
-  never come to point at another app.
+- **Deleting an app** can't be undone. In one batch, it deletes the app's links,
+  mobile apps and icon, revokes its keys and retires its paths.
+  - The app's own row stays, marked deleted. Its ID and prefix are never given
+    to another app, so a printed label can never come to point at one, and a
+    new app never gets the old one's visits.
+  - Its retired root paths can be reused, as any other.
+  - Its links can't be restored, also not those deleted before the app was.
 - **`short_url`** is always `https://<SHORT_HOST>/<path>`.
   - `SHORT_HOST_ALIASES` (optional, comma-separated) are extra hosts that answer
     redirects in exactly the same way. They keep printed labels working after a
@@ -568,14 +573,15 @@ All timestamps are **milliseconds** since the Unix epoch, in UTC. D1 enforces
 foreign keys.
 
 ```sql
-CREATE TABLE apps (                        -- never deleted; id and prefix never change
+CREATE TABLE apps (                        -- rows are never deleted; id and prefix never change
   id           TEXT PRIMARY KEY,           -- [a-z0-9-]{1,32}
   name         TEXT NOT NULL,
   prefix       TEXT NOT NULL UNIQUE,       -- [a-z0-9]{1,4}; also registered in paths
   analytics    INTEGER NOT NULL DEFAULT 0,
   suspended_at INTEGER,
   created_at   INTEGER NOT NULL,
-  created_by   TEXT NOT NULL               -- admin id
+  created_by   TEXT NOT NULL,              -- admin id
+  deleted_at   INTEGER                     -- the app is deleted, but its id and prefix stay taken (0007)
 );
 
 CREATE TABLE api_keys (                    -- never deleted; revoked instead
@@ -741,6 +747,8 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 - **Migrations:** D1 enforces foreign keys, so changing a `CHECK` list needs a
   table rebuild under `PRAGMA defer_foreign_keys = ON`.
 - **Rows in `paths` are never deleted.**
+- **A deleted app** gets nothing new: every insert of a link, path, key, mobile
+  app or icon requires the app not deleted, in the same statement.
 
 ## 7. Analytics
 
@@ -934,7 +942,8 @@ CREATE INDEX audit_log_actor_id ON audit_log (actor, id);  -- the audit log filt
 ### Pages
 
 - **Apps:** create (ID, name, prefix, analytics), rename, switch analytics,
-  suspend.
+  suspend, delete (section 2). Deleting asks for the app's ID, then for
+  confirmation.
 - **Mobile apps**, on an app's settings page: add, edit, remove (section 2). The
   visits of an app that has one, and of each link that opens in one, say that
   those opens aren't counted.

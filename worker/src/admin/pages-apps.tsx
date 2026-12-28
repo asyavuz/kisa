@@ -713,6 +713,34 @@ const SuspendCard: FC<{ app: AppRow }> = ({ app }) => {
   );
 };
 
+/** Deleting can't be undone, so it asks for the app's ID before it asks for a yes. */
+const DeleteCard: FC<{ app: AppSummary }> = ({ app }) => (
+  <Card id="delete" title="Delete this app" class="danger-zone">
+    <form
+      class="stack card-body"
+      method="post"
+      data-api={`/api/apps/${app.id}`}
+      data-method="DELETE"
+      data-done="App deleted."
+      {...confirmWith(`Delete ${app.name}?`, "Its links stop working and its keys are revoked, straight away. This can't be undone.", "Delete app")}
+    >
+      <p>
+        Its links ({app.links}) stop working, its keys are revoked, and its mobile apps and icon are removed. This can't be undone. To stop only its keys, suspend it instead.
+      </p>
+      <Field id="delete-app-id" label={`Type ${app.id} to confirm`} hint="The app's ID and prefix can't be used again.">
+        <input id="delete-app-id" required pattern={app.id} title={`The app's ID: ${app.id}`} class="lit" autocomplete="off" autocapitalize="none" spellcheck={false} aria-describedby="delete-app-id-hint" />
+      </Field>
+      <div class="actions">
+        <button type="submit" class="btn danger">
+          <Icon name="trash" />
+          Delete app
+        </button>
+        <Result />
+      </div>
+    </form>
+  </Card>
+);
+
 export const AppSettingsPage: FC<{ app: AppSummary; mobile: MobileAppRow[]; shortHost: string }> = ({ app, mobile, shortHost }) => (
   <>
     <AppHead app={app} tab="settings" shortHost={shortHost} />
@@ -753,6 +781,7 @@ export const AppSettingsPage: FC<{ app: AppSummary; mobile: MobileAppRow[]; shor
       <IconCard app={app} />
       <MobileAppsCard app={app} rows={mobile} />
       <SuspendCard app={app} />
+      <DeleteCard app={app} />
     </div>
   </>
 );

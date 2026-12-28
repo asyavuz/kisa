@@ -285,9 +285,9 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
 
     const id = parseKeyId(key);
     const row = id
-      ? await db.first<KeyRow & { name: string; prefix: string; analytics: number; suspended_at: number | null; app_created_at: number; app_created_by: string }>(
+      ? await db.first<KeyRow & { name: string; prefix: string; analytics: number; suspended_at: number | null; app_deleted_at: number | null; app_created_at: number; app_created_by: string }>(
           `SELECT k.id, k.app_id, k.label, k.key_hash, k.allowed_hosts, k.created_at, k.revoked_at, k.last_used_at,
-                  a.name, a.prefix, a.analytics, a.suspended_at, a.created_at AS app_created_at, a.created_by AS app_created_by
+                  a.name, a.prefix, a.analytics, a.suspended_at, a.deleted_at AS app_deleted_at, a.created_at AS app_created_at, a.created_by AS app_created_by
              FROM api_keys k JOIN apps a ON a.id = k.app_id WHERE k.id = ?`,
           id,
         )
@@ -298,7 +298,7 @@ export function buildApi(deps: Deps): Hono<ApiEnv> {
     if (c.env.RL_KEY && !(await c.env.RL_KEY.limit({ key: row.id })).success) throw new ApiError("rate_limited");
 
     c.set("key", row);
-    c.set("app", { id: row.app_id, name: row.name, prefix: row.prefix, analytics: row.analytics, suspended_at: row.suspended_at, created_at: row.app_created_at, created_by: row.app_created_by });
+    c.set("app", { id: row.app_id, name: row.name, prefix: row.prefix, analytics: row.analytics, suspended_at: row.suspended_at, deleted_at: row.app_deleted_at, created_at: row.app_created_at, created_by: row.app_created_by });
     c.set("actor", { type: "key", keyId: row.id, appId: row.app_id });
     c.set("allow", loadAllowList(row.allowed_hosts, cfg.ownHosts));
 

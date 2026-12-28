@@ -28,6 +28,7 @@ const ACTIONS: Record<string, string> = {
   "app.analytics_off": "Stopped recording visits",
   "app.analytics_on": "Started recording visits",
   "app.create": "Created an app",
+  "app.delete": "Deleted an app",
   "app.icon_remove": "Removed an app's icon",
   "app.icon_set": "Changed an app's icon",
   "app.rename": "Renamed an app",
@@ -51,7 +52,7 @@ const ACTIONS: Record<string, string> = {
 };
 
 /** The actions that take something away: their mark is madder, beside the words that say so. */
-const TAKING = new Set(["admin.disable", "app.icon_remove", "app.suspend", "identity.remove", "key.revoke", "link.delete", "mobile.remove"]);
+const TAKING = new Set(["admin.disable", "app.delete", "app.icon_remove", "app.suspend", "identity.remove", "key.revoke", "link.delete", "mobile.remove"]);
 
 function markOf(action: string): IconName {
   if (action.startsWith("link")) return "link";
@@ -99,7 +100,10 @@ const FIELD_NAMES: Record<string, string> = {
   ids: "Links",
   ios_origin: "iPhone origin",
   ios_url: "iPhone destination",
+  keys: "Keys revoked",
   label: "Label",
+  links: "Links deleted",
+  mobile_apps: "Mobile apps removed",
   name: "Name",
   note: "Note",
   path: "Short link",
@@ -208,7 +212,7 @@ const AuditDetail: FC<{ detail: string | null; target: string | null }> = ({ det
 
 /** The page an entry's target has, if any: apps and links that still exist. */
 function targetHref(action: string, target: string): string | null {
-  if (action.startsWith("app.")) return `/apps/${target}`;
+  if (action.startsWith("app.") && action !== "app.delete") return `/apps/${target}`;
   if (action.startsWith("link.") && action !== "link.delete") return `/links/${target}`;
   return null;
 }

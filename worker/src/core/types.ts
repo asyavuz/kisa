@@ -6,6 +6,8 @@ export interface AppRow {
   prefix: string;
   analytics: number;
   suspended_at: number | null;
+  /** Set once the app is deleted. The row stays, so that nothing else gets its ID or prefix. */
+  deleted_at: number | null;
   created_at: number;
   created_by: string;
 }
@@ -73,4 +75,14 @@ export function guard(a: Actor): Fragment {
         sql: "EXISTS (SELECT 1 FROM admins ad JOIN admin_identities ai ON ai.admin_id = ad.id WHERE ad.id = ? AND ai.email = ? AND ad.disabled_at IS NULL)",
         params: [a.adminId, a.email],
       };
+}
+
+/** SQL that is true only while the app exists and isn't deleted: whatever adds something to an app requires it. */
+export function appExists(appId: string): Fragment {
+  return { sql: "EXISTS (SELECT 1 FROM apps WHERE id = ? AND deleted_at IS NULL)", params: [appId] };
+}
+
+/** All of the fragments. */
+export function allOf(...fragments: Fragment[]): Fragment {
+  return { sql: fragments.map((f) => f.sql).join(" AND "), params: fragments.flatMap((f) => f.params) };
 }

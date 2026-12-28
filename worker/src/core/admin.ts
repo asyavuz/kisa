@@ -8,7 +8,8 @@ import { withoutControls } from "../lib/text";
 import { formatAllowEntry, parseAllowEntry } from "../lib/urls";
 import { AUDIT_INSERT } from "./audit";
 import type { Db } from "./db";
-import { guard, type Actor, type AppRow, type Fragment } from "./types";
+import { guardFailure } from "./links";
+import { allOf, appExists, guard, type Actor, type AppRow, type Fragment } from "./types";
 
 export type Role = "owner" | "admin";
 
@@ -103,11 +104,6 @@ export function auditIf(db: Db, s: Session, action: string, target: string | nul
   );
 }
 
-/** All of the fragments. */
-function allOf(...fragments: Fragment[]): Fragment {
-  return { sql: fragments.map((f) => f.sql).join(" AND "), params: fragments.flatMap((f) => f.params) };
-}
-
 /**
  * After a guarded write that did not apply: 401 if the administrator was
  * disabled or removed meanwhile, otherwise 409, someone else's change won.
@@ -139,7 +135,7 @@ export async function createApp(db: Db, s: Session, input: { id: string; name: s
     "SELECT id FROM apps WHERE id = ? UNION ALL SELECT path FROM paths WHERE path = ?",
     input.id, input.prefix,
   );
-  if (taken) throw new ApiError("slug_taken", "That app ID or prefix is already in use");
+  if (taken) throw new ApiError("slug_taken", "That app ID or prefix is already in use, or was a deleted app's");
   const g = guard(s.actor);
   const results = await db.batch([
     db.stmt(
@@ -166,7 +162,7 @@ export async function createApp(db: Db, s: Session, input: { id: string; name: s
   const app = results[4]?.results[0] as AppRow | undefined;
   if (created && app) return app;
   const active = await db.first<{ id: string }>("SELECT id FROM admins WHERE id = ? AND disabled_at IS NULL", s.admin.id);
-  throw active ? new ApiError("slug_taken", "That app ID or prefix is already in use") : new ApiError("unauthorized");
+  throw active ? new ApiError("slug_taken", "That app ID or prefix is already in use, or was a deleted app's") : new ApiError("unauthorized");
 }
 
 type AppChanges = { name?: string; analytics?: boolean; suspended?: boolean };
@@ -188,21 +184,54 @@ function nextApp(app: AppRow, changes: AppChanges, now: number): { name: string;
 }
 
 export async function updateApp(db: Db, s: Session, id: string, changes: AppChanges, now: number): Promise<void> {
-  const app = await db.first<AppRow>("SELECT * FROM apps WHERE id = ?", id);
+  const app = await db.first<AppRow>("SELECT * FROM apps WHERE id = ? AND deleted_at IS NULL", id);
   if (!app) throw new ApiError("not_found");
   const { name, analytics, suspendedAt, actions } = nextApp(app, changes, now);
   const g = guard(s.actor);
   if (actions.length === 0) return;
   // The update writes every column, so it requires the row as this request read it: otherwise it
   // would undo a change made meanwhile, such as a suspension.
-  const before = allOf({ sql: "EXISTS (SELECT 1 FROM apps WHERE id = ? AND name = ? AND analytics = ? AND suspended_at IS ?)", params: [id, app.name, app.analytics, app.suspended_at] }, g);
-  const done = allOf({ sql: "EXISTS (SELECT 1 FROM apps WHERE id = ? AND name = ? AND analytics = ? AND suspended_at IS ?)", params: [id, name, analytics, suspendedAt] }, g);
+  const before = allOf({ sql: "EXISTS (SELECT 1 FROM apps WHERE id = ? AND name = ? AND analytics = ? AND suspended_at IS ?)", params: [id, app.name, app.analytics, app.suspended_at] }, appExists(id), g);
+  const done = allOf({ sql: "EXISTS (SELECT 1 FROM apps WHERE id = ? AND name = ? AND analytics = ? AND suspended_at IS ?)", params: [id, name, analytics, suspendedAt] }, appExists(id), g);
   const outcome = await db.batchThenFirst<{ done: number }>([
     ...actions.map((a) => auditIf(db, s, a, id, a === "app.rename" ? { from: app.name, to: name } : null, now, before)),
     db.stmt(`UPDATE apps SET name = ?, analytics = ?, suspended_at = ? WHERE id = ? AND ${before.sql}`, name, analytics, suspendedAt, id, ...before.params),
     db.stmt(`SELECT ${done.sql} AS done`, ...done.params),
   ]);
   if (outcome?.done !== 1) await writeRefused(db, s);
+}
+
+/**
+ * Deletes an app for good, in one batch: its links, mobile apps and icon go, its keys are revoked
+ * and its paths retired. The rows of the app and its paths stay, so that a printed short link can
+ * never come to point at another app, nor a new app get this one's visits.
+ */
+export async function deleteApp(db: Db, s: Session, id: string, now: number): Promise<void> {
+  // Every statement has the same condition, which holds until the last one marks the app deleted.
+  const live = allOf(appExists(id), guard(s.actor));
+  const outcome = await db.batchThenFirst<{ done: number }>([
+    // Counted here, in the transaction, so that the audit log says exactly what went.
+    db.stmt(
+      `${AUDIT_INSERT} SELECT ?, ?, ?, 'app.delete', a.id, json_object('name', a.name, 'prefix', a.prefix,
+              'links', (SELECT COUNT(*) FROM links WHERE app_id = a.id),
+              'keys', (SELECT COUNT(*) FROM api_keys WHERE app_id = a.id AND revoked_at IS NULL),
+              'mobile_apps', (SELECT COUNT(*) FROM mobile_apps WHERE app_id = a.id))
+         FROM apps a WHERE a.id = ? AND ${live.sql}`,
+      now, `admin:${s.admin.id}`, s.email, id, ...live.params,
+    ),
+    db.stmt(`UPDATE api_keys SET revoked_at = ? WHERE app_id = ? AND revoked_at IS NULL AND ${live.sql}`, now, id, ...live.params),
+    db.stmt(
+      `UPDATE paths SET retired_at = ? WHERE path IN (SELECT path FROM links WHERE app_id = ? UNION ALL SELECT prefix FROM apps WHERE id = ?)
+          AND retired_at IS NULL AND ${live.sql}`,
+      now, id, id, ...live.params,
+    ),
+    db.stmt(`DELETE FROM links WHERE app_id = ? AND ${live.sql}`, id, ...live.params),
+    db.stmt(`DELETE FROM mobile_apps WHERE app_id = ? AND ${live.sql}`, id, ...live.params),
+    db.stmt(`DELETE FROM app_icons WHERE app_id = ? AND ${live.sql}`, id, ...live.params),
+    db.stmt(`UPDATE apps SET deleted_at = ? WHERE id = ? AND ${live.sql}`, now, id, ...live.params),
+    db.stmt("SELECT changes() AS done"),
+  ]);
+  if (outcome?.done !== 1) throw new ApiError((await guardFailure(db, s.actor)) ?? "not_found");
 }
 
 // --- Keys -----------------------------------------------------------------
@@ -232,11 +261,11 @@ function cleanKeyLabel(label: string | null): string | null {
 
 /** A new key for an app. */
 export async function createKey(db: Db, s: Session, appId: string, label: string | null, hosts: string[], now: number): Promise<{ id: string; key: string }> {
-  const app = await db.first<AppRow>("SELECT * FROM apps WHERE id = ?", appId);
+  const app = await db.first<AppRow>("SELECT * FROM apps WHERE id = ? AND deleted_at IS NULL", appId);
   if (!app) throw new ApiError("not_found");
   const cleanLabel = cleanKeyLabel(label);
   const k = await generateKey();
-  const g = guard(s.actor);
+  const g = allOf(guard(s.actor), appExists(appId));
   await db.batch([
     db.stmt(
       `INSERT INTO api_keys (id, app_id, label, key_hash, allowed_hosts, created_at, created_by) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${g.sql}`,
@@ -248,7 +277,7 @@ export async function createKey(db: Db, s: Session, appId: string, label: string
     ),
   ]);
   const ok = await db.first<{ id: string }>("SELECT id FROM api_keys WHERE id = ?", k.id);
-  if (!ok) throw new ApiError("unauthorized");
+  if (!ok) throw new ApiError((await guardFailure(db, s.actor, appId)) ?? "unauthorized");
   return { id: k.id, key: k.key };
 }
 

@@ -332,6 +332,8 @@ published to npm or PyPI; install them from this repository. A package called
 - **Keys:** shown once when created. Revoke them, edit their allowed hosts or
   rotate them in the app's **Keys** tab.
 - **Suspending an app** stops its keys at once. Its links keep redirecting.
+- **Deleting an app** stops its links and its keys at once, and can't be undone.
+  Its ID and prefix can't be used again.
 - **Mobile apps:** on an app's **Settings** tab, name the iPhone and Android apps
   that open its links. See [Opening links in a mobile app](#opening-links-in-a-mobile-app).
 - **Links:** create, edit or delete any app's links, including root slugs.
@@ -510,6 +512,7 @@ sign-in emails you removed. So first save what must survive.
    | `admin.disable`, `admin.role` | Disable the administrator, or change their role |
    | `identity.remove`, `identity.move` | Remove the sign-in email, or move it |
    | `app.suspend` | Suspend the app |
+   | `app.delete` | Delete the app |
    | `link.delete`, `link.update`, `links.rewrite` | Delete the link, or set its expiry and destinations |
    | `mobile.remove`, `mobile.update` | Remove or change the mobile app |
 

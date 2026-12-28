@@ -11,7 +11,7 @@ import {
   addAdmin,
   addIdentity,
   createApp,
-  createKey,
+  createKey, deleteApp,
   moveIdentity,
   parseHosts,
   removeIdentity,
@@ -169,7 +169,7 @@ const IOS_URL = "The iPhone URL";
 const ANDROID_URL = "The Android URL";
 
 async function loadApp(c: C, id: string): Promise<AppWithIcon> {
-  const app = await c.get("db").first<AppWithIcon>("SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon FROM apps a WHERE a.id = ?", id);
+  const app = await c.get("db").first<AppWithIcon>("SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon FROM apps a WHERE a.id = ? AND a.deleted_at IS NULL", id);
   if (!app) throw new ApiError("not_found");
   return app;
 }
@@ -180,7 +180,7 @@ async function loadAppSummary(c: C, id: string): Promise<AppSummary> {
     `SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon,
               (SELECT COUNT(*) FROM links l WHERE l.app_id = a.id) AS links,
             (SELECT COUNT(*) FROM api_keys k WHERE k.app_id = a.id AND k.revoked_at IS NULL) AS keys
-       FROM apps a WHERE a.id = ?`,
+       FROM apps a WHERE a.id = ? AND a.deleted_at IS NULL`,
     id,
   );
   if (!app) throw new ApiError("not_found");
@@ -309,7 +309,7 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
       `SELECT a.*, (SELECT tag FROM app_icons i WHERE i.app_id = a.id) AS icon,
               (SELECT COUNT(*) FROM links l WHERE l.app_id = a.id) AS links,
               (SELECT COUNT(*) FROM api_keys k WHERE k.app_id = a.id AND k.revoked_at IS NULL) AS keys
-         FROM apps a ORDER BY a.name`,
+         FROM apps a WHERE a.deleted_at IS NULL ORDER BY a.name`,
     );
     const s = c.get("session");
     const cfg = c.get("cfg");
@@ -398,7 +398,7 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     );
     const rows: AdminListRow[] = admins.map((a) => ({ ...a, identities: ids.filter((i) => i.admin_id === a.id) }));
     const keys = await db.all<CreatedKey & { created_by: string }>("SELECT id, app_id, label, created_by FROM api_keys WHERE revoked_at IS NULL ORDER BY created_at");
-    const apps = await db.all<{ id: string; name: string; created_by: string }>("SELECT id, name, created_by FROM apps ORDER BY name");
+    const apps = await db.all<{ id: string; name: string; created_by: string }>("SELECT id, name, created_by FROM apps WHERE deleted_at IS NULL ORDER BY name");
     const keysBy = new Map<string, CreatedKey[]>();
     for (const k of keys) keysBy.set(k.created_by, [...(keysBy.get(k.created_by) ?? []), k]);
     const appsBy = new Map<string, { id: string; name: string }[]>();
@@ -414,9 +414,11 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     const rows = actor
       ? await db.all<AuditRow>("SELECT * FROM audit_log WHERE id < ? AND actor = ? ORDER BY id DESC LIMIT 100", before, actor)
       : await db.all<AuditRow>("SELECT * FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT 100", before);
-    const deleted = rows.flatMap((r) =>
-      r.action === "link.delete" && r.target && r.detail && !(JSON.parse(r.detail) as { sealed?: boolean }).sealed ? [{ auditId: r.id, linkId: r.target }] : [],
-    );
+    const deleted = rows.flatMap((r) => {
+      if (r.action !== "link.delete" || !r.target || !r.detail) return [];
+      const d = JSON.parse(r.detail) as { app_id: string; sealed?: boolean };
+      return d.sealed ? [] : [{ auditId: r.id, linkId: r.target, appId: d.app_id }];
+    });
     const live = deleted.length
       ? new Set(
           (await db.all<{ id: string }>("SELECT id FROM links WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(deleted.map((r) => r.linkId)))).map(
@@ -424,7 +426,9 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
           ),
         )
       : new Set<string>();
-    const restorable = new Set(deleted.filter((r) => !live.has(r.linkId)).map((r) => r.auditId));
+    // Nor can the links of a deleted app be restored.
+    const gone = deleted.length ? new Set((await db.all<{ id: string }>("SELECT id FROM apps WHERE deleted_at IS NOT NULL")).map((r) => r.id)) : new Set<string>();
+    const restorable = new Set(deleted.filter((r) => !live.has(r.linkId) && !gone.has(r.appId)).map((r) => r.auditId));
     const names = await actorNames(c, rows.map((r) => r.actor));
     return page(c, 200, "Audit log", <AuditPage rows={rows} actor={actor} before={before} restorable={restorable} names={names} />, c.get("session"));
   });
@@ -447,6 +451,11 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
     if (suspended !== undefined) changes.suspended = suspended;
     await updateApp(c.get("db"), c.get("session"), c.req.param("id"), changes, c.get("now"));
     return c.json({ ok: true });
+  });
+
+  admin.delete("/api/apps/:id", async (c) => {
+    await deleteApp(c.get("db"), c.get("session"), c.req.param("id"), c.get("now"));
+    return c.json({ redirect: "/" });
   });
 
   admin.put("/api/apps/:id/icon", async (c) => {
