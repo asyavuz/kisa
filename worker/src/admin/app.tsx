@@ -345,7 +345,11 @@ export function buildAdmin(deps: Deps): Hono<AdminEnv> {
          FROM api_keys k LEFT JOIN admins a ON a.id = k.created_by WHERE k.app_id = ? ORDER BY k.revoked_at IS NOT NULL, k.created_at DESC`,
       app.id,
     );
-    return page(c, 200, `${app.name}: keys`, <AppKeysPage app={app} keys={keys} shortHost={c.get("cfg").shortHost} />, c.get("session"));
+    const { shortHost, apiHost } = c.get("cfg");
+    // The panel's own scheme and port: https in production, and what `wrangler dev` listens on locally.
+    const { protocol, port } = new URL(c.req.url);
+    const apiOrigin = `${protocol}//${apiHost}${port && ":"}${port}`;
+    return page(c, 200, `${app.name}: keys`, <AppKeysPage app={app} keys={keys} shortHost={shortHost} apiOrigin={apiOrigin} />, c.get("session"));
   });
 
   admin.get("/apps/:id/settings", async (c) => {

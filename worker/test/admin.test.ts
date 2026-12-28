@@ -6,6 +6,7 @@ import {
   admin,
   ADMIN,
   api,
+  API,
   body,
   call,
   claims,
@@ -236,6 +237,14 @@ describe("managing apps, keys and links", () => {
     const hash = await env.DB.prepare("SELECT key_hash FROM api_keys").first<{ key_hash: string }>();
     expect(audit?.d).not.toContain(hash!.key_hash);
     expect(pageHtml).not.toContain(hash!.key_hash);
+  });
+
+  it("shows the API base URL on the Keys tab, before the app has a key", async () => {
+    await admin(h, "owner@example.com", "POST", "/api/apps", { json: { id: "gamma", name: "Gamma", prefix: "g" } });
+    const html = await (await page("/apps/gamma/keys", await token("owner@example.com"))).text();
+    expect(html).toContain("No active keys");
+    expect(html).toContain(`<code class="lit">https://${API}</code>`);
+    expect(html).toContain(`data-copy="https://${API}"`);
   });
 
   it("refuses prefixes that are taken, reserved or invalid", async () => {

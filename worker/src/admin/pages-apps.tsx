@@ -563,7 +563,19 @@ const NewKeyDialog: FC<{ appId: string }> = ({ appId }) => (
   </Dialog>
 );
 
-export const AppKeysPage: FC<{ app: AppSummary; keys: KeyListRow[]; shortHost: string }> = ({ app, keys, shortHost }) => {
+/** Where the app sends its requests: the other half, beside a key, of what it needs to use the API. */
+const ApiAddress: FC<{ origin: string }> = ({ origin }) => (
+  <Card id="api-address" title="API base URL" actions={<Copy text={origin} label="Copy the API base URL" />}>
+    <div class="card-body stack">
+      <code class="lit">{origin}</code>
+      <p class="hint">
+        Give it to the TypeScript or Python client as it is. If you call the API without a client, paths start with <code>/v1/</code>.
+      </p>
+    </div>
+  </Card>
+);
+
+export const AppKeysPage: FC<{ app: AppSummary; keys: KeyListRow[]; shortHost: string; apiOrigin: string }> = ({ app, keys, shortHost, apiOrigin }) => {
   const active = keys.filter((k) => k.revoked_at === null);
   const revoked = keys.filter((k) => k.revoked_at !== null);
   return (
@@ -579,6 +591,7 @@ export const AppKeysPage: FC<{ app: AppSummary; keys: KeyListRow[]; shortHost: s
           </Opens>
         }
       />
+      <ApiAddress origin={apiOrigin} />
       {active.length === 0 ? (
         <Card>
           <Empty icon="key" title="No active keys">
