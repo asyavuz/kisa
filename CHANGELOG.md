@@ -9,6 +9,8 @@ README, "Versions").
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-28
+
 ### Changed
 
 - Kısa and its clients are under the MIT License instead of the Apache License

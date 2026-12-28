@@ -37,7 +37,7 @@ or as a tarball, which doesn't depend on the checkout staying where it is:
 
 ```sh
 cd /path/to/kisa/clients/typescript && npm pack
-cd /path/to/your-app && npm install /path/to/kisa/clients/typescript/kisa-client-0.1.0.tgz
+cd /path/to/your-app && npm install /path/to/kisa/clients/typescript/kisa-client-0.1.1.tgz
 ```
 
 ## Usage

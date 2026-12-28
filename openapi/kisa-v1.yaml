@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Kısa API
-  version: 0.1.0
+  version: 0.1.1
   summary: Short links for your own apps, on your own domain.
   description: |
     The app API of a Kısa installation. Every installation is private to its

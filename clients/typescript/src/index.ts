@@ -4,7 +4,7 @@
 // docs/spec.md §3–5. Field names are snake_case, exactly as on the wire.
 
 /** This client's version, sent in the default User-Agent. */
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 
 // ---------------------------------------------------------------------------
 // Schemas (components.schemas in the OpenAPI document)
