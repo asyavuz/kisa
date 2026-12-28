@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each dependency has a licence compatible with the project's licence, Apache-2.0.
+"""Each dependency has a licence compatible with the project's licence, MIT.
 
 Reads the licence of every package, offline:
 - npm: every package of package-lock.json, for every platform, from the licence the lock records;

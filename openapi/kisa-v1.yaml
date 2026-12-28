@@ -25,8 +25,8 @@ info:
 
     See docs/spec.md in the repository for the full specification.
   license:
-    name: Apache-2.0
-    identifier: Apache-2.0
+    name: MIT
+    identifier: MIT
 servers:
   - url: https://{apiHost}
     variables:

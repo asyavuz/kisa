@@ -5,7 +5,7 @@ name = "kisa-tools"
 version = "0"
 description = "Repository tools of Kısa: the licence check, the SonarQube scanner and their tests."
 requires-python = ">=3.14"
-license = "Apache-2.0"
+license = "MIT"
 dependencies = []
 
 # A version must be public for seven days before uv resolves it, as for Dependabot.

@@ -731,9 +731,8 @@ Kısa is provided **"as is", without warranty of any kind**, express or
 implied, including the warranties of merchantability, fitness for a
 particular purpose and non-infringement. In no event are its authors or
 copyright holders liable for any claim, damages or other liability arising
-from the software or from its use. Sections 7 and 8 of the
-[Apache License](LICENSE) are the binding terms; this section doesn't change
-them.
+from the software or from its use. The [MIT License](LICENSE) holds the
+binding terms; this section doesn't change them.
 
 - **Whoever deploys it answers for it.** Each installation runs on its
   operator's own Cloudflare account. The operator is responsible for its
@@ -756,4 +755,6 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+MIT License: see [LICENSE](LICENSE). [NOTICE](NOTICE) names the fonts and the map
+data that Kısa includes, with their own licences. Version 0.1.0 was released
+under the Apache License 2.0.

@@ -1,4 +1,4 @@
-# Each dependency has a licence compatible with Apache-2.0, the project's licence.
+# Each dependency has a licence compatible with MIT, the project's licence.
 # scripts/check_licences.py reads this file (make audit, CI's static analysis, the pre-push hook).
 #
 # A licence in `allowed` is permissive: any package may use it. Any other licence is allowed only

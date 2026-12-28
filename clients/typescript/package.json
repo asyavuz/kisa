@@ -2,7 +2,7 @@
   "name": "kisa-client",
   "version": "0.1.0",
   "description": "TypeScript client for the v1 API of Kısa, a self-hosted URL shortener on Cloudflare Workers",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

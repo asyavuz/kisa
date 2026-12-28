@@ -257,5 +257,5 @@ seeded by `worker/scripts/dev-seed.mjs`.
 
 ## Licence
 
-Apache License, Version 2.0. See [LICENSE](../../LICENSE). Provided "as is",
+MIT License. See [LICENSE](../../LICENSE). Provided "as is",
 without warranty of any kind: see the [disclaimer](../../README.md#disclaimer).

@@ -7,7 +7,7 @@ name = "kisa-client"
 version = "0.1.0"
 description = "A typed Python client for the Kısa URL shortener API"
 readme = "README.md"
-license = "Apache-2.0"
+license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27,<1"]

@@ -223,5 +223,5 @@ same database.
 
 ## Licence
 
-Apache License, Version 2.0, like the rest of Kısa. Provided "as is", without
+MIT License, like the rest of Kısa. Provided "as is", without
 warranty of any kind: see the [disclaimer](../../README.md#disclaimer).
