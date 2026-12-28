@@ -243,8 +243,10 @@ describe("managing apps, keys and links", () => {
     await admin(h, "owner@example.com", "POST", "/api/apps", { json: { id: "gamma", name: "Gamma", prefix: "g" } });
     const html = await (await page("/apps/gamma/keys", await token("owner@example.com"))).text();
     expect(html).toContain("No active keys");
-    expect(html).toContain(`<code class="lit">https://${API}</code>`);
-    expect(html).toContain(`data-copy="https://${API}"`);
+    for (const address of [`https://${API}`, `https://${API}/v1`]) {
+      expect(html).toContain(`<code class="lit">${address}</code>`);
+      expect(html).toContain(`data-copy="${address}"`);
+    }
   });
 
   it("refuses prefixes that are taken, reserved or invalid", async () => {

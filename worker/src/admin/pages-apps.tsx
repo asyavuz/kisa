@@ -565,11 +565,26 @@ const NewKeyDialog: FC<{ appId: string }> = ({ appId }) => (
 
 /** Where the app sends its requests: the other half, beside a key, of what it needs to use the API. */
 const ApiAddress: FC<{ origin: string }> = ({ origin }) => (
-  <Card id="api-address" title="API base URL" actions={<Copy text={origin} label="Copy the API base URL" />}>
+  <Card id="api-address" title="API base URL">
     <div class="card-body stack">
-      <code class="lit">{origin}</code>
+      <dl class="facts addresses">
+        <div>
+          <dt>With a client</dt>
+          <dd class="short-cell">
+            <code class="lit">{origin}</code>
+            <Copy text={origin} label={`Copy ${origin}`} quiet />
+          </dd>
+        </div>
+        <div>
+          <dt>Direct calls</dt>
+          <dd class="short-cell">
+            <code class="lit">{origin}/v1</code>
+            <Copy text={`${origin}/v1`} label={`Copy ${origin}/v1`} quiet />
+          </dd>
+        </div>
+      </dl>
       <p class="hint">
-        Give it to the TypeScript or Python client as it is. If you call the API without a client, paths start with <code>/v1/</code>.
+        The TypeScript and Python clients add <code>/v1</code> themselves.
       </p>
     </div>
   </Card>

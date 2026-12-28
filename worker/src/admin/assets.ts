@@ -400,6 +400,7 @@ a.short-link:hover .path { text-decoration-thickness: 2px; }
 .facts > div { display: contents; }
 .facts dt { padding-top: .05rem; color: var(--soft); font-size: .9375rem; }
 .facts dd { min-width: 0; margin: 0; }
+.addresses { align-items: center; row-gap: .25rem; }
 .facts.compact { padding: .875rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); }
 details.more > summary { display: flex; align-items: center; gap: .5rem; padding: 1rem 1.5rem; color: var(--soft); font-weight: 600; cursor: pointer; list-style: none; }
 details.more > summary::-webkit-details-marker { display: none; }
