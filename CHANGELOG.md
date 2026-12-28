@@ -9,6 +9,8 @@ README, "Versions").
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-28
+
 ### Added
 
 - One Worker serving three hosts: short links, the app API (`/v1/`) and the
