@@ -24,6 +24,11 @@ README, "Versions").
   the slug patterns you choose. Its store page catches phones without the app.
 - `ios_url` and `android_url`: a link can send iPhone and Android visitors to
   destinations of their own.
+- An app's own icon in the panel, instead of the emblem drawn for it.
+- The API address, to copy, on an app's Keys tab.
+- Rotating a key: a new key with the same label and hosts replaces the old one,
+  which stops working at once.
+- Suspending an app: its keys stop, its links keep redirecting.
 - Deleting an app: its links and keys stop for good, and its ID and prefix are
   never used again.
 - TypeScript and Python clients.

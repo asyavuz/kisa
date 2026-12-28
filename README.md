@@ -44,7 +44,7 @@ and its dark theme follows your system's.
 Your apps, each with its own emblem or an icon you choose, and the administrators, with the emails
 they sign in with.
 
-<img src="docs/images/links-and-keys.png" alt="An app's Links tab, with tabs for Links, Keys, Visits and Settings, search by slug or origin, and a table of short links with their destinations, notes, expiry and creation date. Beside it, the same app's Keys tab in the dark theme: each key as a card with its allowed hosts, last use and creator, and buttons to edit its hosts, rotate it or revoke it.">
+<img src="docs/images/links-and-keys.png" alt="An app's Links tab, with tabs for Links, Keys, Visits and Settings, search by slug or origin, and a table of short links with their destinations, notes, expiry and creation date. Beside it, the same app's Keys tab in the dark theme: the API base URL to copy, then each key as a card with its allowed hosts, last use and creator, and buttons to edit its hosts, rotate it or revoke it.">
 
 An app's links, and its keys in the dark theme.
 
@@ -53,7 +53,7 @@ An app's links, and its keys in the dark theme.
 An app's visits by day and on a world map, with its referrers, devices and
 browsers further down (sample numbers).
 
-<img src="docs/images/dialog-and-audit.png" alt="A link's page with the Edit link dialog open: the destination URL, whether to keep the current expiry, a new expiry and the note, with Cancel and Save changes. Beside it, the audit log as a timeline by day: each change with its time, who made it, what changed, and Restore for a deleted link.">
+<img src="docs/images/dialog-and-audit.png" alt="A link's page with the Edit link dialog open: the destination URL, the URLs for iPhone and Android, whether to keep the current expiry, a new expiry and the note, with Cancel and Save changes. Beside it, the audit log as a timeline by day: each change with its time, who made it, what changed, and Restore for a deleted link.">
 
 Editing a link happens in a dialog. The audit log keeps every change, who made
 it and with which email.
@@ -330,7 +330,10 @@ published to npm or PyPI; install them from this repository. A package called
   - Each person's entry lists the apps and active keys they created. When you
     disable someone, revoke any of their keys you don't trust.
 - **Keys:** shown once when created. Revoke them, edit their allowed hosts or
-  rotate them in the app's **Keys** tab.
+  rotate them in the app's **Keys** tab, which also has the API address to copy.
+- **An app's name, icon and visits:** on its **Settings** tab, rename it, choose a
+  picture to show in the panel instead of its emblem, and switch the recording
+  of visits on or off.
 - **Suspending an app** stops its keys at once. Its links keep redirecting.
 - **Deleting an app** stops its links and its keys at once, and can't be undone.
   Its ID and prefix can't be used again.
@@ -341,8 +344,8 @@ published to npm or PyPI; install them from this repository. A package called
   origin. A link can have its own URL for iPhone and for Android.
 - **Audit log:** every change, with who made it and the email they used. A
   deleted link can be restored from its `link.delete` entry, unless it was
-  sealed. Every administrator, not only owners, can read it, and so sees the
-  others' sign-in emails.
+  sealed or its app has been deleted. Every administrator, not only owners, can
+  read it, and so sees the others' sign-in emails.
 
 ### Opening links in a mobile app
 
@@ -435,8 +438,9 @@ Migrations run before the new Worker is deployed. They only add things, so the
 running Worker keeps working against the new schema in between. Read
 `CHANGELOG.md` before you upgrade. Once links have URLs for iPhone or Android,
 don't go back to a Worker from before they existed: it ignores them, and its
-`rewrite-origin` leaves them behind. The admin panel and `GET /v1/me` show the
-version that is running.
+`rewrite-origin` leaves them behind. Nor once you have deleted an app: an older
+Worker shows it again, without its links. The admin panel and `GET /v1/me` show
+the version that is running.
 
 ### Versions
 
