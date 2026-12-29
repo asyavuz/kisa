@@ -36,6 +36,6 @@
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2",
     "world-atlas": "^2.0.2",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.2"
   }
 }
